@@ -25,6 +25,7 @@ struct Approval: Codable, Identifiable, Hashable, Sendable {
 struct StateResponse: Codable, Sendable {
     let agents: [Agent]
     let approvals: [Approval]
+    let name: String?
 }
 
 struct ScreenResponse: Codable, Sendable {

@@ -15,6 +15,9 @@ Stati: da fare, in corso, da correggere, accettato.
 | C2 | coordinatore | Progetto Xcode | build per simulatore | accettato |
 | C3 | coordinatore | Revisione di sicurezza e prova completa con agenti veri in tmux | approvazione dal simulatore | accettato |
 | C4 | coordinatore | Installazione di hook e servizio sul Mac | approvazione reale | accettato per Claude; Codex aspetta l'autorizzazione degli hook |
+| W1-C | worker 1 | Nome del Mac in `GET /state` | test | accettato |
+| W2-E | worker 2 | Più Mac nell'app | build per simulatore | accettato |
+| C5 | coordinatore | Revisione e prova con due demoni, uno isolato | approvazione sul Mac giusto | accettato |
 | U2 | utente | Codex: al primo avvio autorizzare gli hook di `~/.agaizer/app/hook.sh` | approvazione reale | da fare |
 | U1 | utente | iPhone collegato, firma, prova via OpenVPN | approvazione da rete mobile | da fare |
 

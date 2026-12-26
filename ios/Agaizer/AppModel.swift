@@ -5,12 +5,10 @@ import SwiftUI
 @MainActor
 @Observable
 final class AppModel {
-    var pairing: Pairing?
-    var state = StateResponse(agents: [], approvals: [])
+    let pairing: Pairing
+    var state = StateResponse(agents: [], approvals: [], name: nil)
     var connectionError: String?
     var actionError: String?
-    var pairingError: String?
-    var pendingPairing: Pairing?
     var isForeground = false
     var isSending = false
     var selectedPane: String?
@@ -18,104 +16,17 @@ final class AppModel {
     var metrics = MetricsResponse(system: nil, tokens: [])
     var metricsError: String?
 
-    private var client: Client?
+    var displayName: String { state.name ?? pairing.host }
+
+    private var client: Client
     private var statePollingTask: Task<Void, Never>?
     private var screenPollingTask: Task<Void, Never>?
     private var metricsPollingTask: Task<Void, Never>?
     private var macTabVisible = false
 
-    init() {
-        do {
-            if let saved = try Keychain.read() {
-                pairing = saved
-                client = Client(pairing: saved)
-            }
-        } catch {
-            actionError = error.localizedDescription
-        }
-    }
-
-    func openURL(_ url: URL) {
-        guard let pairing = Pairing(url: url) else {
-            pairingError = "Link di abbinamento non valido."
-            return
-        }
-        showConfirmation(pairing)
-    }
-
-    func beginPairing(_ link: String) {
-        let cleanedLink = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let pairing = Pairing.parse(cleanedLink) else {
-            pairingError = "Link di abbinamento non valido."
-            return
-        }
-        showConfirmation(pairing)
-    }
-
-    private func showConfirmation(_ pairing: Pairing) {
-        pairingError = nil
-        actionError = nil
-        pendingPairing = pairing
-    }
-
-    func confirmPairing(_ pairing: Pairing) {
-        actionError = nil
-        do {
-            try Keychain.save(pairing)
-            self.pairing = pairing
-            client = Client(pairing: pairing)
-            state = StateResponse(agents: [], approvals: [])
-            selectedPane = nil
-            screenText = ""
-            metrics = MetricsResponse(system: nil, tokens: [])
-            metricsError = nil
-            connectionError = nil
-            actionError = nil
-            pendingPairing = nil
-            metricsPollingTask?.cancel()
-            metricsPollingTask = nil
-            if isForeground {
-                startStatePolling()
-                if macTabVisible {
-                    startMetricsPolling()
-                }
-            }
-        } catch {
-            actionError = error.localizedDescription
-            pendingPairing = nil
-        }
-    }
-
-    func disconnect() {
-        actionError = nil
-        do {
-            try Keychain.delete()
-        } catch {
-            actionError = error.localizedDescription
-            return
-        }
-
-        pairing = nil
-        client = nil
-        state = StateResponse(agents: [], approvals: [])
-        selectedPane = nil
-        screenText = ""
-        metrics = MetricsResponse(system: nil, tokens: [])
-        metricsError = nil
-        connectionError = nil
-        actionError = nil
-        pendingPairing = nil
-        macTabVisible = false
-        statePollingTask?.cancel()
-        statePollingTask = nil
-        screenPollingTask?.cancel()
-        screenPollingTask = nil
-        metricsPollingTask?.cancel()
-        metricsPollingTask = nil
-    }
-
-    func screenChanged() {
-        actionError = nil
+    init(pairing: Pairing) {
+        self.pairing = pairing
+        client = Client(pairing: pairing)
     }
 
     func setForeground(_ foreground: Bool) {
@@ -152,6 +63,10 @@ final class AppModel {
         }
     }
 
+    func screenChanged() {
+        actionError = nil
+    }
+
     func selectAgent(_ agent: Agent) {
         selectedPane = agent.pane
         screenText = ""
@@ -171,7 +86,7 @@ final class AppModel {
     }
 
     func sendText(pane: String, text: String) async -> Bool {
-        guard !isSending, let client else { return false }
+        guard !isSending else { return false }
         isSending = true
         actionError = nil
         defer { isSending = false }
@@ -186,7 +101,7 @@ final class AppModel {
     }
 
     func sendKey(pane: String, key: String) async -> Bool {
-        guard !isSending, let client else { return false }
+        guard !isSending else { return false }
         isSending = true
         actionError = nil
         defer { isSending = false }
@@ -201,7 +116,7 @@ final class AppModel {
     }
 
     func decide(id: String, allow: Bool) async -> Bool {
-        guard !isSending, let client, connectionError == nil else { return false }
+        guard !isSending, connectionError == nil else { return false }
         isSending = true
         actionError = nil
         defer { isSending = false }
@@ -218,11 +133,11 @@ final class AppModel {
 
     private func startStatePolling() {
         statePollingTask?.cancel()
-        guard pairing != nil else { return }
+        guard isForeground else { return }
 
         statePollingTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, self.isForeground, self.pairing != nil else { return }
+                guard let self, self.isForeground else { return }
                 await self.refreshState()
                 try? await Task.sleep(for: .seconds(2))
             }
@@ -244,11 +159,11 @@ final class AppModel {
 
     private func startMetricsPolling() {
         metricsPollingTask?.cancel()
-        guard macTabVisible, isForeground, pairing != nil else { return }
+        guard macTabVisible, isForeground else { return }
 
         metricsPollingTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, self.macTabVisible, self.isForeground, self.pairing != nil else { return }
+                guard let self, self.macTabVisible, self.isForeground else { return }
                 await self.refreshMetrics()
                 try? await Task.sleep(for: .seconds(3))
             }
@@ -256,10 +171,10 @@ final class AppModel {
     }
 
     private func refreshState() async {
-        guard isForeground, let client else { return }
+        guard isForeground else { return }
         do {
             let response = try await client.state()
-            guard isForeground, pairing != nil else { return }
+            guard isForeground else { return }
             state = response
             connectionError = nil
         } catch {
@@ -269,7 +184,7 @@ final class AppModel {
     }
 
     private func refreshScreen(pane: String) async {
-        guard isForeground, let client else { return }
+        guard isForeground else { return }
         do {
             let response = try await client.screen(pane: pane)
             guard isForeground, selectedPane == pane else { return }
@@ -282,14 +197,14 @@ final class AppModel {
     }
 
     private func refreshMetrics() async {
-        guard macTabVisible, isForeground, pairing != nil, let client else { return }
+        guard macTabVisible, isForeground else { return }
         do {
             let response = try await client.metrics()
-            guard macTabVisible, isForeground, pairing != nil else { return }
+            guard macTabVisible, isForeground else { return }
             metrics = response
             metricsError = nil
         } catch {
-            guard macTabVisible, isForeground, pairing != nil else { return }
+            guard macTabVisible, isForeground else { return }
             metricsError = error.localizedDescription
         }
     }

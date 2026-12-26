@@ -2,43 +2,61 @@ import Foundation
 import SwiftUI
 
 struct MacView: View {
-    let model: AppModel
+    @Bindable var fleet: Fleet
+    @Binding var selectedMacID: String
+
+    private var selectedMac: AppModel? {
+        fleet.macs.first { $0.pairing.fp == selectedMacID } ?? fleet.macs.first
+    }
 
     var body: some View {
         List {
-            if let error = model.metricsError {
+            if fleet.macs.count > 1 {
                 Section {
-                    Text("Errore metriche: \(error)")
-                        .foregroundStyle(.red)
-                }
-            }
-
-            Section("Sistema") {
-                if let system = model.metrics.system {
-                    gaugeRow("CPU", value: system.cpu)
-                    gaugeRow("GPU", value: system.gpu)
-                    valueRow("RAM", value: ramText(system.ramUsed, system.ramTotal))
-                    valueRow("Swap", value: bytes(system.swapUsed))
-                    valueRow("Temperatura CPU", value: temperature(system.cpuTemp))
-                    valueRow("Temperatura GPU", value: temperature(system.gpuTemp))
-                    valueRow("Ventole", value: fans(system.fans))
-                    valueRow("Consumo", value: power(system.power))
-                } else {
-                    Text("Dati di sistema non disponibili")
-                }
-            }
-
-            Section("Token al secondo") {
-                if model.metrics.tokens.isEmpty {
-                    Text("Nessun dato")
-                } else {
-                    ForEach(model.metrics.tokens.indices, id: \.self) { index in
-                        tokenRow(model.metrics.tokens[index])
+                    Picker("Mac", selection: $selectedMacID) {
+                        ForEach(fleet.macs, id: \.pairing.fp) { mac in
+                            Text(mac.displayName)
+                                .tag(mac.pairing.fp)
+                        }
                     }
                 }
-                Text("Media dell'ultima risposta")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            }
+
+            if let model = selectedMac {
+                if let error = model.metricsError {
+                    Section {
+                        Text("Errore metriche: \(error)")
+                            .foregroundStyle(.red)
+                    }
+                }
+
+                Section("Sistema") {
+                    if let system = model.metrics.system {
+                        gaugeRow("CPU", value: system.cpu)
+                        gaugeRow("GPU", value: system.gpu)
+                        valueRow("RAM", value: ramText(system.ramUsed, system.ramTotal))
+                        valueRow("Swap", value: bytes(system.swapUsed))
+                        valueRow("Temperatura CPU", value: temperature(system.cpuTemp))
+                        valueRow("Temperatura GPU", value: temperature(system.gpuTemp))
+                        valueRow("Ventole", value: fans(system.fans))
+                        valueRow("Consumo", value: power(system.power))
+                    } else {
+                        Text("Dati di sistema non disponibili")
+                    }
+                }
+
+                Section("Token al secondo") {
+                    if model.metrics.tokens.isEmpty {
+                        Text("Nessun dato")
+                    } else {
+                        ForEach(model.metrics.tokens.indices, id: \.self) { index in
+                            tokenRow(model, model.metrics.tokens[index])
+                        }
+                    }
+                    Text("Media dell'ultima risposta")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle("Mac")
@@ -68,7 +86,7 @@ struct MacView: View {
         }
     }
 
-    private func tokenRow(_ token: TokenMetric) -> some View {
+    private func tokenRow(_ model: AppModel, _ token: TokenMetric) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(token.agent ?? "n.d.")

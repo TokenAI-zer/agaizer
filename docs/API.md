@@ -16,6 +16,7 @@ Abbinamento: `agaizer://pair?host=<ip>&port=8787&token=<token>&fp=<impronta>`
   "cwd":"/Users/x/progetto","createdAt":1798285627000}]}
 ```
 - `agent`: `claude` | `codex` | `opencode` | `pi`. I pane senza agente non compaiono.
+- `name` (in cima alla risposta, accanto ad `agents`): nome del Mac, per esempio `"Mac Studio"`. L'app lo considera facoltativo: un demone vecchio non lo manda.
 - `status`: `waiting` (ha un'approvazione pendente) | `working` | `idle` | `unknown` (non più usato dal demone).
   Senza eventi dagli hook (pi, opencode, sessioni già aperte) lo stato si ricava da tmux: `working` se la finestra ha prodotto output negli ultimi 5 secondi, altrimenti `idle`.
 - `approvals[].pane` è `null` se l'agente non gira in tmux. `createdAt` in millisecondi.

@@ -144,7 +144,7 @@ function detailFor(toolInput) {
 }
 
 export function createApp(options = {}) {
-  const { token, now = () => Date.now(), onApproval = () => {}, approvalTimeoutMs = 600000 } = options;
+  const { token, name, now = () => Date.now(), onApproval = () => {}, approvalTimeoutMs = 600000 } = options;
   const tmux = options.tmux || ((args) => run('tmux', args));
   const ps = options.ps || ((args) => run('ps', args));
   const pending = new Map(), concluded = new Set(), concludedOrder = [], statuses = new Map();
@@ -192,7 +192,7 @@ export function createApp(options = {}) {
   }
   async function state() {
     const agents = (await scan()).map(({ tty, ...agent }) => agent);
-    return { agents, approvals: approvals() };
+    return { name, agents, approvals: approvals() };
   }
 
   async function sessionFile({ pane, agent, cwd, tty }) {

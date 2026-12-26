@@ -2,13 +2,13 @@ import SwiftUI
 
 @main
 struct AgaizerApp: App {
-    @State private var model = AppModel()
+    @State private var fleet = Fleet()
 
     var body: some Scene {
         WindowGroup {
-            ContentView(model: model)
+            ContentView(fleet: fleet)
                 .onOpenURL { url in
-                    model.openURL(url)
+                    fleet.openURL(url)
                 }
         }
     }

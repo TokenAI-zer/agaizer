@@ -13,102 +13,161 @@ enum Theme: String, CaseIterable {
     }
 }
 
+private struct ApprovalReference: Identifiable, Hashable {
+    let fp: String
+    let approval: Approval
+    let macName: String
+
+    var id: String { "\(fp):\(approval.id)" }
+}
+
+private struct AgentReference: Identifiable, Hashable {
+    let fp: String
+    let agent: Agent
+
+    var id: String { "\(fp):\(agent.pane)" }
+}
+
 struct ContentView: View {
     @AppStorage("theme") private var theme = Theme.system
-    @Bindable var model: AppModel
+    @Bindable var fleet: Fleet
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = 0
+    @State private var selectedMacID = ""
+    @State private var showPairingSheet = false
+
+    private var selectedMac: AppModel? {
+        fleet.macs.first { $0.pairing.fp == selectedMacID } ?? fleet.macs.first
+    }
 
     var body: some View {
         Group {
-            if model.pairing == nil {
+            if fleet.macs.isEmpty {
                 NavigationStack {
-                    PairingView(model: model)
+                    PairingView(fleet: fleet)
                         .navigationTitle("AGAIZER")
                 }
             } else {
                 TabView(selection: $selectedTab) {
                     NavigationStack {
-                        AgentListView(model: model)
+                        AgentListView(fleet: fleet, showAddPairing: $showPairingSheet)
                             .navigationTitle("AGAIZER")
                     }
                     .tabItem { Label("Agenti", systemImage: "terminal") }
                     .tag(0)
                     NavigationStack {
-                        MacView(model: model)
+                        MacView(fleet: fleet, selectedMacID: $selectedMacID)
                     }
                     .tabItem { Label("Mac", systemImage: "desktopcomputer") }
                     .tag(1)
                 }
-                .onChange(of: selectedTab) { _, newValue in
-                    model.setMacTabVisible(newValue == 1)
-                }
             }
         }
         .preferredColorScheme(theme.colorScheme)
-        .sheet(item: $model.pendingPairing) { pairing in
-            PairingConfirmationView(model: model, pairing: pairing)
+        .sheet(isPresented: $showPairingSheet, onDismiss: {
+            // Chiuso con un gesto: senza azzerare, lo stesso link non riaprirebbe il foglio.
+            fleet.pendingPairing = nil
+            fleet.pairingError = nil
+        }) {
+            NavigationStack {
+                PairingView(fleet: fleet)
+                    .navigationTitle("AGAIZER")
+            }
         }
         .onAppear {
-            model.setForeground(scenePhase == .active)
-            model.setMacTabVisible(model.pairing != nil && selectedTab == 1)
+            ensureSelectedMac()
+            fleet.setForeground(scenePhase == .active)
+            updateMacVisibility()
+            if fleet.pendingPairing != nil && !fleet.macs.isEmpty {
+                showPairingSheet = true
+            }
         }
         .onChange(of: scenePhase) { _, phase in
-            model.setForeground(phase == .active)
+            fleet.setForeground(phase == .active)
         }
-        .onChange(of: model.pairing == nil) { _, isNil in
-            if isNil {
-                selectedTab = 0
-                model.setMacTabVisible(false)
+        .onChange(of: selectedTab) { _, _ in
+            updateMacVisibility()
+        }
+        .onChange(of: selectedMacID) { _, _ in
+            updateMacVisibility()
+        }
+        .onChange(of: fleet.pendingPairing) { _, pairing in
+            if pairing == nil {
+                showPairingSheet = false
+            } else if !fleet.macs.isEmpty {
+                showPairingSheet = true
             }
+        }
+        .onChange(of: fleet.macs.isEmpty) { _, isEmpty in
+            if isEmpty {
+                selectedTab = 0
+                selectedMacID = ""
+            } else {
+                ensureSelectedMac()
+            }
+            updateMacVisibility()
+        }
+        .onChange(of: fleet.macs.map { ObjectIdentifier($0) }) { _, _ in
+            ensureSelectedMac()
+            updateMacVisibility()
+        }
+    }
+
+    private func ensureSelectedMac() {
+        selectedMacID = selectedMac?.pairing.fp ?? ""
+    }
+
+    private func updateMacVisibility() {
+        let visibleID = selectedTab == 1 ? selectedMac?.pairing.fp : nil
+        for mac in fleet.macs {
+            mac.setMacTabVisible(visibleID == mac.pairing.fp)
         }
     }
 }
 
 struct PairingView: View {
-    let model: AppModel
+    @Bindable var fleet: Fleet
     @State private var link = ""
 
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "link.circle")
-                .font(.system(size: 48))
-            Text("Abbina il telefono al Mac")
-                .font(.title2)
-                .multilineTextAlignment(.center)
-            TextField("Incolla qui agaizer://pair?...", text: $link, axis: .vertical)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                Button("Incolla") {
-                    if let pasted = UIPasteboard.general.string {
-                        link = pasted
+        if let pairing = fleet.pendingPairing {
+            PairingConfirmationView(fleet: fleet, pairing: pairing)
+        } else {
+            VStack(spacing: 16) {
+                Image(systemName: "link.circle")
+                    .font(.system(size: 48))
+                Text("Abbina il telefono al Mac")
+                    .font(.title2)
+                    .multilineTextAlignment(.center)
+                TextField("Incolla qui agaizer://pair?...", text: $link, axis: .vertical)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button("Incolla") {
+                        if let pasted = UIPasteboard.general.string {
+                            link = pasted
+                        }
                     }
+                    Button("Continua") {
+                        fleet.beginPairing(link)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                Button("Continua") {
-                    model.beginPairing(link)
+                if let error = fleet.pairingError {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            if let error = model.pairingError {
-                Text(error)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-            }
-            if let error = model.actionError {
-                Text(error)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-            }
+            .padding()
         }
-        .padding()
     }
 }
 
 struct PairingConfirmationView: View {
-    @Bindable var model: AppModel
+    @Bindable var fleet: Fleet
     let pairing: Pairing
 
     var body: some View {
@@ -123,11 +182,16 @@ struct PairingConfirmationView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            if let error = fleet.pairingError {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
             Button("Annulla", role: .cancel) {
-                model.pendingPairing = nil
+                fleet.pendingPairing = nil
             }
             Button("Abbina") {
-                model.confirmPairing(pairing)
+                fleet.confirmPairing(pairing)
             }
             .buttonStyle(.borderedProminent)
         }
@@ -137,53 +201,92 @@ struct PairingConfirmationView: View {
 
 struct AgentListView: View {
     @AppStorage("theme") private var theme = Theme.system
-    let model: AppModel
+    @Bindable var fleet: Fleet
+    @Binding var showAddPairing: Bool
     @State private var showForgetConfirmation = false
+    @State private var forgetFP: String?
+
+    private var showMacName: Bool { fleet.macs.count > 1 }
+
+    private var requests: [ApprovalReference] {
+        fleet.macs.flatMap { mac in
+            mac.state.approvals.map {
+                ApprovalReference(fp: mac.pairing.fp, approval: $0, macName: mac.displayName)
+            }
+        }
+    }
+
+    private var macToForget: AppModel? {
+        guard let forgetFP else { return nil }
+        return fleet.macs.first { $0.pairing.fp == forgetFP }
+    }
+
+    private var forgetAlertTitle: String {
+        if let macToForget {
+            return "Dimenticare \(macToForget.displayName)?"
+        }
+        return "Dimenticare il Mac?"
+    }
 
     var body: some View {
         List {
-            if let error = model.actionError {
+            if let error = fleet.pairingError {
                 Section {
                     Text(error)
                         .foregroundStyle(.red)
                 }
             }
 
-            if let error = model.connectionError {
-                Section {
-                    Text("Dati non aggiornati")
-                        .font(.headline)
-                    ConnectionErrorView(message: error)
-                }
-            }
-
             Section("Richieste") {
-                if model.state.approvals.isEmpty {
+                if requests.isEmpty {
                     Text("Nessuna richiesta")
                 } else {
-                    ForEach(model.state.approvals) { approval in
-                        NavigationLink(value: approval) {
-                            ApprovalRow(approval: approval)
+                    ForEach(requests, id: \.id) { reference in
+                        NavigationLink(value: reference) {
+                            ApprovalRow(
+                                approval: reference.approval,
+                                macName: showMacName ? reference.macName : nil
+                            )
                         }
                     }
                 }
             }
 
-            Section("Agenti") {
-                if model.state.agents.isEmpty {
-                    Text("Nessun agente")
-                } else {
-                    ForEach(model.state.agents) { agent in
-                        NavigationLink(value: agent) {
-                            AgentRow(agent: agent)
+            ForEach(fleet.macs, id: \.pairing.fp) { mac in
+                Section(fleet.macs.count > 1 ? "Agenti · \(mac.displayName)" : "Agenti") {
+                    if let error = mac.connectionError {
+                        Text("Dati non aggiornati")
+                            .font(.headline)
+                        ConnectionErrorView(message: error)
+                    }
+                    if let error = mac.actionError {
+                        Text(error)
+                            .foregroundStyle(.red)
+                    }
+                    if mac.state.agents.isEmpty {
+                        Text("Nessun agente")
+                    } else {
+                        ForEach(
+                            mac.state.agents.map { AgentReference(fp: mac.pairing.fp, agent: $0) },
+                            id: \.id
+                        ) { reference in
+                            NavigationLink(value: reference) {
+                                AgentRow(agent: reference.agent)
+                            }
                         }
                     }
                 }
             }
 
             Section {
-                Button("Dimentica abbinamento", role: .destructive) {
-                    showForgetConfirmation = true
+                Button("Aggiungi un Mac") {
+                    showAddPairing = true
+                }
+                ForEach(fleet.macs, id: \.pairing.fp) { mac in
+                    Button("Dimentica \(mac.displayName)", role: .destructive) {
+                        forgetFP = mac.pairing.fp
+                        showForgetConfirmation = true
+                    }
                 }
             }
         }
@@ -194,28 +297,48 @@ struct AgentListView: View {
                 }
             }
         }
-        .alert("Dimenticare l'abbinamento?", isPresented: $showForgetConfirmation) {
-            Button("Annulla", role: .cancel) {}
+        .alert(forgetAlertTitle, isPresented: $showForgetConfirmation) {
+            Button("Annulla", role: .cancel) {
+                forgetFP = nil
+            }
             Button("Dimentica", role: .destructive) {
-                model.disconnect()
+                if let mac = macToForget {
+                    fleet.forget(mac)
+                }
+                forgetFP = nil
             }
         } message: {
             Text("Verrà rimosso il token dal Portachiavi di questo dispositivo.")
         }
         .onAppear {
-            model.screenChanged()
+            for mac in fleet.macs {
+                mac.screenChanged()
+            }
         }
-        .navigationDestination(for: Approval.self) { approval in
-            ApprovalDetailView(model: model, approval: approval)
+        .navigationDestination(for: ApprovalReference.self) { reference in
+            if let model = fleet.macs.first(where: { $0.pairing.fp == reference.fp }) {
+                ApprovalDetailView(
+                    model: model,
+                    approval: reference.approval,
+                    showMacName: showMacName
+                )
+            } else {
+                Text("Mac non più presente")
+            }
         }
-        .navigationDestination(for: Agent.self) { agent in
-            AgentDetailView(model: model, agent: agent)
+        .navigationDestination(for: AgentReference.self) { reference in
+            if let model = fleet.macs.first(where: { $0.pairing.fp == reference.fp }) {
+                AgentDetailView(model: model, agent: reference.agent)
+            } else {
+                Text("Mac non più presente")
+            }
         }
     }
 }
 
 struct ApprovalRow: View {
     let approval: Approval
+    let macName: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -224,6 +347,11 @@ struct ApprovalRow: View {
                     .font(.headline)
                 Spacer()
                 Text(approval.tool)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let macName {
+                Text(macName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -265,6 +393,7 @@ struct AgentRow: View {
 struct ApprovalDetailView: View {
     let model: AppModel
     let approval: Approval
+    let showMacName: Bool
     @Environment(\.dismiss) private var dismiss
 
     private var isDecidedOrExpired: Bool {
@@ -284,6 +413,11 @@ struct ApprovalDetailView: View {
                 Text("Richiesta di \(approval.agent)")
                     .font(.headline)
                 Text("Strumento: \(approval.tool)")
+                if showMacName {
+                    Text("Mac: \(model.displayName)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 Text("Comando")
                     .font(.caption)
                     .foregroundStyle(.secondary)

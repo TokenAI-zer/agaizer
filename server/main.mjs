@@ -4,7 +4,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'n
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApp } from './core.mjs';
@@ -33,6 +33,18 @@ export function filterConnections(server) {
 
 export function dataHome() {
   return resolve(process.env.AGAIZER_HOME || join(homedir(), '.agaizer'));
+}
+
+export async function resolveComputerName(exec = execFile, host = hostname) {
+  try {
+    const stdout = await new Promise((resolvePromise, reject) => {
+      exec('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8' },
+        (error, output) => error ? reject(error) : resolvePromise(output));
+    });
+    const name = String(stdout || '').trim();
+    if (name) return name;
+  } catch { /* Il nome non deve impedire l'avvio. */ }
+  return host();
 }
 
 function configuredPort() {
@@ -207,6 +219,7 @@ export async function serve(options = {}) {
   const socketPath = join(data.home, 'hook.sock');
   const app = createApp({
     token: data.config.token,
+    name: options.name,
     tmux: options.tmux,
     ps: options.ps,
     now: options.now,
@@ -253,7 +266,8 @@ export async function main(args = process.argv.slice(2)) {
     return;
   }
   if (command === 'serve') {
-    const running = await serve();
+    const name = await resolveComputerName();
+    const running = await serve({ name });
     const stop = () => running.close().then(() => process.exit(0), () => process.exit(1));
     process.once('SIGTERM', stop);
     process.once('SIGINT', stop);

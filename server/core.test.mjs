@@ -21,6 +21,7 @@ function fixture(overrides = {}) {
   };
   const app = createApp({
     token: TOKEN,
+    name: overrides.name,
     tmux,
     ps: overrides.ps || (async () => ''),
     now: () => 1234,
@@ -245,6 +246,16 @@ test('hook accetta un corpo di 200 KiB', async () => {
     });
     assert.equal(response.status, 200);
     assert.equal(await response.text(), '');
+  });
+});
+
+test('state contiene il nome del Mac', async () => {
+  const { app } = fixture({ name: 'Mac Studio' });
+  await withServers(app, async ({ api }) => {
+    const res = await call(api, '/state');
+    assert.equal(res.status, 200);
+    assert.deepEqual(Object.keys(res.data), ['name', 'agents', 'approvals']);
+    assert.equal(res.data.name, 'Mac Studio');
   });
 });
 

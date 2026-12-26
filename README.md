@@ -20,6 +20,8 @@ macOS with tmux and Node 22, Xcode, an iPhone running iOS 26 or later. Optional:
 2. iPhone: open `ios/Agaizer.xcodeproj`, pick your team and press Run. With a free Apple account, repeat this every 7 days.
 3. Pairing: `node ~/.agaizer/app/main.mjs pair <mac-ip>` prints the link to paste into the app and the [ntfy](https://ntfy.sh) channel for alerts.
 
+To follow more than one Mac, install the daemon on each and pair it from "Aggiungi un Mac" in the app.
+
 ## Security
 The pairing link contains a token equivalent to a shell on your Mac: never share it.
 The daemon listens on port 8787 and accepts private addresses only: away from home, use a VPN and do not open ports on your router.

@@ -13,8 +13,8 @@ enum Keychain {
         ]
     }
 
-    static func save(_ pairing: Pairing) throws {
-        let data = try JSONEncoder().encode(pairing)
+    static func save(_ pairings: [Pairing]) throws {
+        let data = try JSONEncoder().encode(pairings)
         var query = baseQuery
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -33,7 +33,7 @@ enum Keychain {
         }
     }
 
-    static func read() throws -> Pairing? {
+    static func read() throws -> [Pairing]? {
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -47,14 +47,14 @@ enum Keychain {
         guard let data = result as? Data else {
             throw KeychainError.invalidData
         }
-        return try JSONDecoder().decode(Pairing.self, from: data)
-    }
 
-    static func delete() throws {
-        let status = SecItemDelete(baseQuery as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeychainError.status(status)
+        if let pairings = try? JSONDecoder().decode([Pairing].self, from: data) {
+            return pairings
         }
+        if let pairing = try? JSONDecoder().decode(Pairing.self, from: data) {
+            return [pairing]
+        }
+        throw KeychainError.invalidData
     }
 }
 

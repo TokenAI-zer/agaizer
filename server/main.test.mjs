@@ -8,7 +8,7 @@ import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureData, isAllowedAddress, notify, pairingLink, serve } from './main.mjs';
+import { ensureData, isAllowedAddress, notify, pairingLink, resolveComputerName, serve } from './main.mjs';
 
 const HOME_SCRIPT = fileURLToPath(new URL('./hook.sh', import.meta.url));
 const MAIN_SCRIPT = fileURLToPath(new URL('./main.mjs', import.meta.url));
@@ -120,6 +120,26 @@ test('avviso ntfy senza dati dell\'approvazione', async () => {
     assert.ok(!serialized.includes(privateData));
   }
   await notify('agaizer-test', async () => { throw new Error('rete assente'); });
+});
+
+test('nome del Mac da scutil con ripiego su hostname', async () => {
+  const calls = [];
+  const name = await resolveComputerName((command, args, options, callback) => {
+    calls.push({ command, args });
+    callback(null, '  Mac Studio\n');
+  }, () => 'hostname-fallback');
+  assert.equal(name, 'Mac Studio');
+  assert.deepEqual(calls, [{ command: '/usr/sbin/scutil', args: ['--get', 'ComputerName'] }]);
+
+  const failed = await resolveComputerName((command, args, options, callback) => {
+    callback(new Error('scutil non disponibile'));
+  }, () => 'hostname-fallback');
+  assert.equal(failed, 'hostname-fallback');
+
+  const empty = await resolveComputerName((command, args, options, callback) => {
+    callback(null, ' \n');
+  }, () => 'hostname-vuoto');
+  assert.equal(empty, 'hostname-vuoto');
 });
 
 test('pair e impronta coincidono con il certificato servito', async () => {
