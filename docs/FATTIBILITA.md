@@ -7,7 +7,7 @@
 | Elenco e stato agenti in tmux | sì | demone: `tmux list-panes` più hook |
 | Leggere lo schermo e scrivere | sì | `capture-pane`, `send-keys` |
 | Approvare Claude Code | sì, meccanismo provato dal vivo | hook `PermissionRequest`; la domanda resta attiva anche al terminale |
-| Approvare Codex | previsto; hook installati, da autorizzare in Codex e provare | hook `PermissionRequest` |
+| Approvare Codex | sì, provato dal telefono | hook `PermissionRequest`, da autorizzare al primo avvio. Serve `approvals_reviewer = "user"`: con `auto_review` la richiesta non arriva. Mentre si aspetta, il terminale mostra solo "Running hook" |
 | Approvare opencode | nella v1 solo con i tasti | schermo più invio tasti |
 | Approvare pi | non applicabile | nessuna richiesta di permesso trovata nelle opzioni di pi |
 | Accesso da fuori | sì | qualsiasi VPN che raggiunga il Mac: OpenVPN sul Raspberry, oppure Tailscale (IP 100.x, da provare con le regole di rete di iOS) |

@@ -9,7 +9,7 @@ A personal project, not intended for the App Store. The app interface is in Ital
 | Agent | Status and screen | Approvals from the app |
 |---|---|---|
 | Claude Code | yes | yes |
-| Codex | yes | planned, not tested yet |
+| Codex | yes | yes, with `approvals_reviewer = "user"` in `~/.codex/config.toml` |
 | opencode | yes | with keys only |
 | pi | yes | never asks for permission |
 

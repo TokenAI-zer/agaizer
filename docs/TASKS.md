@@ -23,8 +23,8 @@ Stati: da fare, in corso, da correggere, accettato.
 | W2-G | worker 2 | Face ID all'apertura e per approvare | build per simulatore | accettato |
 | W2-H | worker 2 | Scheda Impostazioni e pulsante + unico (chiesto dall'utente) | build per simulatore | accettato |
 | C7 | coordinatore | Prova di Face ID nel simulatore: riuscito, fallito, ritorno dal background | niente contenuto visibile da bloccata | accettato; ripiego sul codice da provare su iPhone |
-| C6 | coordinatore | Prova con agenti veri avviati dall'app | agente visibile e avviso generato | accettato; Codex non provato |
-| U2 | utente | Codex: al primo avvio autorizzare gli hook di `~/.agaizer/app/hook.sh` | approvazione reale | da fare |
+| C6 | coordinatore | Prova con agenti veri avviati dall'app | agente visibile e avviso generato | accettato |
+| U2 | utente | Codex: al primo avvio autorizzare gli hook di `~/.agaizer/app/hook.sh` | approvazione reale | accettato |
 | U1 | utente | iPhone collegato, firma, prova via OpenVPN | approvazione da rete mobile | da fare |
 
 ## Dopo la v1 (proposta, da confermare con l'utente)
