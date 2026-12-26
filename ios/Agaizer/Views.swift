@@ -1,7 +1,20 @@
 import SwiftUI
 import UIKit
 
+enum Theme: String, CaseIterable {
+    case system = "Sistema", light = "Chiaro", dark = "Scuro"
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 struct ContentView: View {
+    @AppStorage("theme") private var theme = Theme.system
     @Bindable var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = 0
@@ -32,6 +45,7 @@ struct ContentView: View {
                 }
             }
         }
+        .preferredColorScheme(theme.colorScheme)
         .sheet(item: $model.pendingPairing) { pairing in
             PairingConfirmationView(model: model, pairing: pairing)
         }
@@ -122,6 +136,7 @@ struct PairingConfirmationView: View {
 }
 
 struct AgentListView: View {
+    @AppStorage("theme") private var theme = Theme.system
     let model: AppModel
     @State private var showForgetConfirmation = false
 
@@ -169,6 +184,13 @@ struct AgentListView: View {
             Section {
                 Button("Dimentica abbinamento", role: .destructive) {
                     showForgetConfirmation = true
+                }
+            }
+        }
+        .toolbar {
+            Menu("Tema", systemImage: "circle.lefthalf.filled") {
+                Picker("Tema", selection: $theme) {
+                    ForEach(Theme.allCases, id: \.self) { Text($0.rawValue) }
                 }
             }
         }
@@ -334,7 +356,7 @@ struct AgentDetailView: View {
             }
             .defaultScrollAnchor(.bottomLeading)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
             TextField("Comando da inviare", text: $inputText, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .disabled(model.isSending)
@@ -358,6 +380,8 @@ struct AgentDetailView: View {
         }
         .padding()
         .navigationTitle(agent.title.isEmpty ? agent.agent : agent.title)
+        // Con il titolo grande, lo scorrimento ancorato in basso manda l'impaginazione in ciclo infinito.
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             model.selectAgent(agent)
         }
