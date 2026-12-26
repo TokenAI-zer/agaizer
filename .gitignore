@@ -1,0 +1,7 @@
+.DS_Store
+xcuserdata/
+DerivedData/
+build/
+# Descrivono il Mac di chi lavora: restano in locale.
+docs/diario/
+agaizer-prova*.txt
