@@ -131,6 +131,26 @@ final class AppModel {
         }
     }
 
+    func approvalIsAvailable(id: String) async -> Bool {
+        do {
+            let response = try await client.state()
+            state = response
+            connectionError = nil
+            return response.approvals.contains { $0.id == id }
+        } catch {
+            connectionError = error.localizedDescription
+            return false
+        }
+    }
+
+    func folders() async throws -> [String] {
+        try await client.folders()
+    }
+
+    func launch(agent: String, cwd: String) async throws {
+        try await client.launch(agent: agent, cwd: cwd)
+    }
+
     private func startStatePolling() {
         statePollingTask?.cancel()
         guard isForeground else { return }

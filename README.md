@@ -1,7 +1,8 @@
 # Agaizer
 
 iPhone app and Mac daemon to follow the AI agents running in tmux from your phone: status, screen, text and key input,
-approval of permission requests, and Mac stats (CPU, GPU, RAM, temperatures, tokens/s).
+approval of permission requests, launching new agents, and Mac stats (CPU, GPU, RAM, temperatures, tokens/s).
+It supports several Macs, Face ID, light and dark themes, and an alert when an agent finishes.
 
 A personal project, not intended for the App Store. The app interface is in Italian.
 

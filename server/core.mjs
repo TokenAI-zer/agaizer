@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { lastRate, piSessionFile, readSystem } from './metrics.mjs';
+import { createAgentManager } from './agents.mjs';
 
 const BODY_LIMIT = 64 * 1024, HOOK_BODY_LIMIT = 4 * 1024 * 1024;
 const DETAIL_LIMIT = 4000, TRUNCATED = '… [troncato]';
@@ -168,7 +169,7 @@ export function createApp(options = {}) {
   }
   const approvals = () => [...pending.values()].map((record) => ({ ...record.approval }));
 
-  async function scan() {
+  async function scan(at = Date.now()) {
     let panes = [];
     try {
       const output = await tmux(['list-panes', '-a', '-F', PANES_FORMAT]);
@@ -186,10 +187,12 @@ export function createApp(options = {}) {
       if (!agent && isNode(words(pane.command)[0])) agent = agentInProcesses(processes, pane.tty);
       if (!agent) continue;
       agents.push({ pane: pane.pane, session: pane.session, window: pane.window, title: pane.title, cwd: pane.cwd,
-        agent, status: waitingPanes.has(pane.pane) ? 'waiting' : statuses.get(pane.pane) || (Date.now() - pane.activity < ACTIVE_MS ? 'working' : 'idle'), tty: pane.tty });
+        agent, status: waitingPanes.has(pane.pane) ? 'waiting' : statuses.get(pane.pane) || (at - pane.activity < ACTIVE_MS ? 'working' : 'idle'), tty: pane.tty });
     }
     return agents;
   }
+  const agentsApi = createAgentManager({ tmux, scan, now, onDone: options.onDone,
+    claudeConfigPath: options.claudeConfigPath });
   async function state() {
     const agents = (await scan()).map(({ tty, ...agent }) => agent);
     return { name, agents, approvals: approvals() };
@@ -268,6 +271,21 @@ export function createApp(options = {}) {
     const url = urlFor(req), method = req.method;
     if (method === 'GET' && url.pathname === '/state') { sendJson(res, 200, await state()); return; }
     if (method === 'GET' && url.pathname === '/metrics') { sendJson(res, 200, await metrics()); return; }
+    if (method === 'GET' && url.pathname === '/folders') {
+      sendJson(res, 200, { folders: await agentsApi.folders() }); return;
+    }
+    if (method === 'POST' && url.pathname === '/agents') {
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        sendError(res, 400, 'Corpo JSON non valido'); return;
+      }
+      const invalid = await agentsApi.validate(body.agent, body.cwd);
+      if (invalid) { sendError(res, 400, invalid); return; }
+      try {
+        sendJson(res, 200, { pane: await agentsApi.start(body.agent, body.cwd) });
+      } catch { sendError(res, 500, "Impossibile avviare l'agente"); }
+      return;
+    }
     if (method === 'GET') {
       const match = /^\/panes\/([^/]+)\/screen$/.exec(url.pathname);
       if (match) {
@@ -328,5 +346,5 @@ export function createApp(options = {}) {
       }
     };
   }
-  return { api: wrap(handleApi), hook: wrap(handleHook) };
+  return { api: wrap(handleApi), hook: wrap(handleHook), watch: agentsApi.watch };
 }

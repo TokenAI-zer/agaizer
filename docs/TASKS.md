@@ -18,6 +18,12 @@ Stati: da fare, in corso, da correggere, accettato.
 | W1-C | worker 1 | Nome del Mac in `GET /state` | test | accettato |
 | W2-E | worker 2 | Più Mac nell'app | build per simulatore | accettato |
 | C5 | coordinatore | Revisione e prova con due demoni, uno isolato | approvazione sul Mac giusto | accettato |
+| W1-D | worker 1 | Avviso di fine lavoro; `GET /folders` e `POST /agents` | test | accettato |
+| W2-F | worker 2 | Schermata "Nuovo agente" | build per simulatore | accettato |
+| W2-G | worker 2 | Face ID all'apertura e per approvare | build per simulatore | accettato |
+| W2-H | worker 2 | Scheda Impostazioni e pulsante + unico (chiesto dall'utente) | build per simulatore | accettato |
+| C7 | coordinatore | Prova di Face ID nel simulatore: riuscito, fallito, ritorno dal background | niente contenuto visibile da bloccata | accettato; ripiego sul codice da provare su iPhone |
+| C6 | coordinatore | Prova con agenti veri avviati dall'app | agente visibile e avviso generato | accettato; Codex non provato |
 | U2 | utente | Codex: al primo avvio autorizzare gli hook di `~/.agaizer/app/hook.sh` | approvazione reale | da fare |
 | U1 | utente | iPhone collegato, firma, prova via OpenVPN | approvazione da rete mobile | da fare |
 

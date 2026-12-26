@@ -31,6 +31,7 @@ private struct AgentReference: Identifiable, Hashable {
 struct ContentView: View {
     @AppStorage("theme") private var theme = Theme.system
     @Bindable var fleet: Fleet
+    @Bindable var appLock: AppLock
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = 0
     @State private var selectedMacID = ""
@@ -50,7 +51,7 @@ struct ContentView: View {
             } else {
                 TabView(selection: $selectedTab) {
                     NavigationStack {
-                        AgentListView(fleet: fleet, showAddPairing: $showPairingSheet)
+                        AgentListView(fleet: fleet, appLock: appLock, showAddPairing: $showPairingSheet)
                             .navigationTitle("AGAIZER")
                     }
                     .tabItem { Label("Agenti", systemImage: "terminal") }
@@ -60,6 +61,11 @@ struct ContentView: View {
                     }
                     .tabItem { Label("Mac", systemImage: "desktopcomputer") }
                     .tag(1)
+                    NavigationStack {
+                        SettingsView(fleet: fleet, appLock: appLock, showAddPairing: $showPairingSheet)
+                    }
+                    .tabItem { Label("Impostazioni", systemImage: "gearshape") }
+                    .tag(2)
                 }
             }
         }
@@ -75,15 +81,20 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            appLock.attach()
+            appLock.scenePhaseChanged(scenePhase)
             ensureSelectedMac()
             fleet.setForeground(scenePhase == .active)
             updateMacVisibility()
-            if fleet.pendingPairing != nil && !fleet.macs.isEmpty {
-                showPairingSheet = true
-            }
+            showPendingPairingIfPossible()
         }
         .onChange(of: scenePhase) { _, phase in
+            appLock.scenePhaseChanged(phase)
             fleet.setForeground(phase == .active)
+            showPendingPairingIfPossible()
+        }
+        .onChange(of: appLock.isLocked) { _, _ in
+            showPendingPairingIfPossible()
         }
         .onChange(of: selectedTab) { _, _ in
             updateMacVisibility()
@@ -94,8 +105,8 @@ struct ContentView: View {
         .onChange(of: fleet.pendingPairing) { _, pairing in
             if pairing == nil {
                 showPairingSheet = false
-            } else if !fleet.macs.isEmpty {
-                showPairingSheet = true
+            } else {
+                showPendingPairingIfPossible()
             }
         }
         .onChange(of: fleet.macs.isEmpty) { _, isEmpty in
@@ -111,6 +122,21 @@ struct ContentView: View {
             ensureSelectedMac()
             updateMacVisibility()
         }
+        .opacity(appLock.isCovered ? 0 : 1)
+        .accessibilityHidden(appLock.isCovered)
+        .overlay {
+            if appLock.isCovered {
+                LockCoverView(appLock: appLock)
+            }
+        }
+    }
+
+    private func showPendingPairingIfPossible() {
+        guard !appLock.isLocked,
+              scenePhase == .active,
+              fleet.pendingPairing != nil,
+              !fleet.macs.isEmpty else { return }
+        showPairingSheet = true
     }
 
     private func ensureSelectedMac() {
@@ -200,11 +226,10 @@ struct PairingConfirmationView: View {
 }
 
 struct AgentListView: View {
-    @AppStorage("theme") private var theme = Theme.system
     @Bindable var fleet: Fleet
+    @Bindable var appLock: AppLock
     @Binding var showAddPairing: Bool
-    @State private var showForgetConfirmation = false
-    @State private var forgetFP: String?
+    @State private var showNewAgent = false
 
     private var showMacName: Bool { fleet.macs.count > 1 }
 
@@ -214,18 +239,6 @@ struct AgentListView: View {
                 ApprovalReference(fp: mac.pairing.fp, approval: $0, macName: mac.displayName)
             }
         }
-    }
-
-    private var macToForget: AppModel? {
-        guard let forgetFP else { return nil }
-        return fleet.macs.first { $0.pairing.fp == forgetFP }
-    }
-
-    private var forgetAlertTitle: String {
-        if let macToForget {
-            return "Dimenticare \(macToForget.displayName)?"
-        }
-        return "Dimenticare il Mac?"
     }
 
     var body: some View {
@@ -277,38 +290,22 @@ struct AgentListView: View {
                     }
                 }
             }
-
-            Section {
+        }
+        .toolbar {
+            Menu {
+                Button("Nuovo agente") {
+                    showNewAgent = true
+                }
                 Button("Aggiungi un Mac") {
                     showAddPairing = true
                 }
-                ForEach(fleet.macs, id: \.pairing.fp) { mac in
-                    Button("Dimentica \(mac.displayName)", role: .destructive) {
-                        forgetFP = mac.pairing.fp
-                        showForgetConfirmation = true
-                    }
-                }
+            } label: {
+                Image(systemName: "plus")
+                    .accessibilityLabel("Aggiungi")
             }
         }
-        .toolbar {
-            Menu("Tema", systemImage: "circle.lefthalf.filled") {
-                Picker("Tema", selection: $theme) {
-                    ForEach(Theme.allCases, id: \.self) { Text($0.rawValue) }
-                }
-            }
-        }
-        .alert(forgetAlertTitle, isPresented: $showForgetConfirmation) {
-            Button("Annulla", role: .cancel) {
-                forgetFP = nil
-            }
-            Button("Dimentica", role: .destructive) {
-                if let mac = macToForget {
-                    fleet.forget(mac)
-                }
-                forgetFP = nil
-            }
-        } message: {
-            Text("Verrà rimosso il token dal Portachiavi di questo dispositivo.")
+        .sheet(isPresented: $showNewAgent) {
+            NewAgentView(fleet: fleet)
         }
         .onAppear {
             for mac in fleet.macs {
@@ -320,7 +317,8 @@ struct AgentListView: View {
                 ApprovalDetailView(
                     model: model,
                     approval: reference.approval,
-                    showMacName: showMacName
+                    showMacName: showMacName,
+                    appLock: appLock
                 )
             } else {
                 Text("Mac non più presente")
@@ -394,6 +392,7 @@ struct ApprovalDetailView: View {
     let model: AppModel
     let approval: Approval
     let showMacName: Bool
+    @Bindable var appLock: AppLock
     @Environment(\.dismiss) private var dismiss
 
     private var isDecidedOrExpired: Bool {
@@ -438,13 +437,20 @@ struct ApprovalDetailView: View {
                 HStack(spacing: 12) {
                     Button("Approva") {
                         Task { @MainActor in
+                            let recentlyAuthenticated = appLock.lastSuccessfulAuthentication.map {
+                                Date().timeIntervalSince($0) < 60
+                            } ?? false
+                            if appLock.requireFaceID && !appLock.passcodeNotSet && !recentlyAuthenticated {
+                                guard await appLock.authenticate(reason: "Approva la richiesta") else { return }
+                            }
+                            guard await model.approvalIsAvailable(id: approval.id) else { return }
                             if await model.decide(id: approval.id, allow: true) {
                                 dismiss()
                             }
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(model.isSending || model.connectionError != nil || isDecidedOrExpired)
+                    .disabled(model.isSending || appLock.isAuthenticating || model.connectionError != nil || isDecidedOrExpired)
                     Button("Nega", role: .destructive) {
                         Task { @MainActor in
                             if await model.decide(id: approval.id, allow: false) {
@@ -452,7 +458,7 @@ struct ApprovalDetailView: View {
                             }
                         }
                     }
-                    .disabled(model.isSending || model.connectionError != nil || isDecidedOrExpired)
+                    .disabled(model.isSending || appLock.isAuthenticating || model.connectionError != nil || isDecidedOrExpired)
                 }
             }
             .padding()

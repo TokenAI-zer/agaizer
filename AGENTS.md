@@ -36,3 +36,4 @@ A fine task aggiungere in `docs/diario/<nome>.md`: data, task, file toccati, com
 - Link di abbinamento negli appunti (contiene il token): `node ~/.agaizer/app/main.mjs pair <ip-del-mac> | head -1 | pbcopy`
 - Errori del demone: `~/.agaizer/errori.log`.
 - App: aprire `ios/Agaizer.xcodeproj`, scegliere il proprio team e l'iPhone, poi Run. Con account gratuito va ripetuto ogni 7 giorni.
+- I worker pi girano nelle sessioni tmux `worker-1` e `worker-2`, così si vedono anche dall'app: `tmux attach -t worker-1`.

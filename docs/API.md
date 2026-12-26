@@ -28,6 +28,15 @@ Abbinamento: `agaizer://pair?host=<ip>&port=8787&token=<token>&fp=<impronta>`
 `{"text":"ciao","enter":true}` oppure `{"key":"Escape"}`. Risposta `{"ok":true}`.
 Chiavi ammesse: `Enter`, `Escape`, `Up`, `Down`, `Tab`, `C-c`. Solo pane presenti in `/state`.
 
+## GET /folders
+`{"folders":["/Users/x/progetto"]}`: cartelle proposte per avviare un agente, al massimo 50, senza doppioni, solo se esistono.
+Prima quelle degli agenti aperti, poi i progetti conosciuti da Claude Code.
+
+## POST /agents
+`{"agent":"claude","cwd":"/Users/x/progetto"}`. Apre una nuova sessione tmux nella cartella e vi avvia l'agente. Risposta `{"pane":"%5"}`.
+`agent`: `claude` | `codex` | `opencode` | `pi`, altrimenti 400. `cwd`: percorso assoluto di una cartella esistente, altrimenti 400.
+L'agente compare in `/state` dopo qualche secondo.
+
 ## POST /approvals/{id}
 `{"decision":"allow"}` o `{"decision":"deny"}`. Risposta `{"ok":true}`. Una decisione vale una volta sola.
 
@@ -51,3 +60,7 @@ Chiamata solo con la scheda "Mac" aperta. Frazioni tra 0 e 1, memoria in byte, t
 - `system` è `null` se `macmon` manca o non risponde. Ogni valore interno può essere `null`.
 - `tokensPerSecond`: media dell'ultima risposta conclusa dell'agente, non istantanea; `at` è quando è finita.
   Gli agenti senza dato non compaiono in `tokens`.
+
+## Avviso di fine lavoro
+Quando un agente passa da `working` a `idle` dopo circa 30 secondi di lavoro (senza hook la fine si riconosce 5 secondi dopo, che contano nel totale), il demone manda su ntfy il testo fisso "Un agente ha finito".
+Nessun nome, percorso o contenuto. Vale per tutti gli agenti, anche senza hook.

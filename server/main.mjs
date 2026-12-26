@@ -8,6 +8,7 @@ import { homedir, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApp } from './core.mjs';
+import { DONE_TEXT } from './agents.mjs';
 
 const ALLOWED = new net.BlockList();
 for (const [subnet, prefix] of [
@@ -133,12 +134,14 @@ export async function ensureData(home = dataHome()) {
   return { home: directory, config, key, cert, configPath, keyPath, certPath };
 }
 
-export async function notify(topic, fetchImpl = globalThis.fetch) {
+const APPROVAL_NOTICE = 'Un agente aspetta una tua decisione';
+
+export async function notify(topic, text, fetchImpl) {
   try {
     await fetchImpl(`https://ntfy.sh/${topic}`, {
       method: 'POST',
       headers: { Click: 'agaizer://open', 'Content-Type': 'text/plain; charset=utf-8' },
-      body: 'Un agente aspetta una tua decisione',
+      body: text,
       signal: AbortSignal.timeout(5000),
     });
   } catch {
@@ -217,6 +220,7 @@ export async function serve(options = {}) {
   const data = await ensureData(options.home || dataHome());
   const port = options.port ?? configuredPort();
   const socketPath = join(data.home, 'hook.sock');
+  const fetchImpl = options.fetch || globalThis.fetch;
   const app = createApp({
     token: data.config.token,
     name: options.name,
@@ -224,7 +228,9 @@ export async function serve(options = {}) {
     ps: options.ps,
     now: options.now,
     approvalTimeoutMs: options.approvalTimeoutMs,
-    onApproval: () => notify(data.config.ntfyTopic, options.fetch || globalThis.fetch),
+    claudeConfigPath: options.claudeConfigPath,
+    onApproval: () => notify(data.config.ntfyTopic, APPROVAL_NOTICE, fetchImpl),
+    onDone: () => notify(data.config.ntfyTopic, DONE_TEXT, fetchImpl),
   });
   const hook = http.createServer(app.hook);
   const api = filterConnections(https.createServer({ key: data.key, cert: data.cert }, app.api));
@@ -240,11 +246,21 @@ export async function serve(options = {}) {
     if (socketCreated) await removeSocket(socketPath).catch(() => {});
     throw error;
   }
-  let closed = false;
+  let closed = false, watchPromise = null;
+  const watch = () => {
+    if (closed || watchPromise) return watchPromise || Promise.resolve();
+    watchPromise = app.watch().catch(() => {}).finally(() => { watchPromise = null; });
+    return watchPromise;
+  };
+  const watchTimer = setInterval(watch, options.watchIntervalMs ?? 5000);
+  watchTimer.unref?.();
   const close = async () => {
     if (closed) return;
     closed = true;
+    clearInterval(watchTimer);
+    const pendingWatch = watchPromise;
     await Promise.all([closeServer(api), closeServer(hook)]);
+    if (pendingWatch) await pendingWatch;
     if (socketCreated) await removeSocket(socketPath);
   };
   return { api, hook, port: api.address().port, socketPath, config: data.config, cert: data.cert, close };

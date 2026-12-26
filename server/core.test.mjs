@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './core.mjs';
@@ -10,12 +10,24 @@ import { createApp } from './core.mjs';
 const TOKEN = 'segreto';
 const PANE = '%3\tlavoro\t1\ttitolo\t/Users/x/progetto\tclaude\t/dev/ttys004\t0\n';
 
+function paneLine(activity = 0, cwd = '/Users/x/progetto') {
+  return `%3\tlavoro\t1\ttitolo\t${cwd}\tclaude\t/dev/ttys004\t${activity / 1000}\n`;
+}
+
 function fixture(overrides = {}) {
   const calls = [];
   const tmux = async (args) => {
     calls.push(args);
     if (args[0] === 'list-panes') return overrides.panes ?? PANE;
     if (args[0] === 'capture-pane') return overrides.screen ?? 'ultime righe';
+    if (args[0] === 'has-session') {
+      if (overrides.sessions?.includes(args[2].replace(/^=/, ''))) return '';
+      throw new Error('sessione assente');
+    }
+    if (args[0] === 'new-session') {
+      if (overrides.failNewSession) throw new Error('dettagli interni');
+      return overrides.newPane ?? '%5\n';
+    }
     if (args[0] === 'send-keys') return '';
     throw new Error('comando inatteso');
   };
@@ -24,10 +36,12 @@ function fixture(overrides = {}) {
     name: overrides.name,
     tmux,
     ps: overrides.ps || (async () => ''),
-    now: () => 1234,
+    now: overrides.now || (() => 1234),
     onApproval: overrides.onApproval,
+    onDone: overrides.onDone,
     approvalTimeoutMs: overrides.approvalTimeoutMs ?? 1000,
     readSystem: overrides.readSystem,
+    claudeConfigPath: overrides.claudeConfigPath,
   });
   return { app, calls };
 }
@@ -376,4 +390,158 @@ test('senza hook lo stato segue l\'attività della finestra tmux', async () => {
   };
   assert.equal(await status(0), 'working');
   assert.equal(await status(30), 'idle');
+});
+
+test('watch avvisa dopo 30 secondi, una sola volta e riparte da capo', async () => {
+  let at = 0, output = paneLine();
+  const notices = [];
+  const app = createApp({
+    token: TOKEN, now: () => at, onDone: (text) => notices.push(text),
+    tmux: async () => output, ps: async () => '',
+  });
+  await app.watch();
+  at = 10000; output = paneLine(at); await app.watch();
+  assert.deepEqual(notices, []);
+  at = 30000; output = paneLine(25000); await app.watch();
+  assert.deepEqual(notices, ['Un agente ha finito']);
+  at = 31000; output = paneLine(26000); await app.watch();
+  assert.equal(notices.length, 1);
+  at = 32000; output = paneLine(at); await app.watch();
+  at = 62000; output = paneLine(57000); await app.watch();
+  assert.deepEqual(notices, ['Un agente ha finito', 'Un agente ha finito']);
+});
+
+test('watch conserva il conteggio durante waiting', async () => {
+  let at = 0, output = paneLine();
+  const notices = [], notification = born();
+  let approval;
+  const app = createApp({
+    token: TOKEN, now: () => at, onDone: (text) => notices.push(text),
+    onApproval: (value) => { approval = value; notification.resolve(); },
+    tmux: async () => output, ps: async () => '',
+  });
+  await withServers(app, async ({ api, hook }) => {
+    await app.watch();
+    const pending = hookRequest(hook, permissionBody());
+    await notification.promise;
+    at = 10000; output = paneLine(at); await app.watch();
+    assert.equal(notices.length, 0);
+    const allowed = await call(api, `/approvals/${approval.id}`, { method: 'POST', body: { decision: 'allow' } });
+    assert.equal(allowed.status, 200);
+    await pending;
+    at = 30000; output = paneLine(25000); await app.watch();
+    assert.deepEqual(notices, ['Un agente ha finito']);
+  });
+});
+
+test('watch dimentica un pane sparito senza avviso', async () => {
+  let at = 0, output = paneLine(), notices = 0;
+  const app = createApp({
+    token: TOKEN, now: () => at, onDone: () => { notices++; },
+    tmux: async () => output, ps: async () => '',
+  });
+  await app.watch();
+  at = 31000; output = ''; await app.watch();
+  output = paneLine(); await app.watch();
+  assert.equal(notices, 0);
+});
+
+test('watch non propaga errori di onDone', async () => {
+  let at = 0, output = paneLine();
+  const app = createApp({
+    token: TOKEN, now: () => at,
+    onDone: () => { throw new Error('notifica non disponibile'); },
+    tmux: async () => output, ps: async () => '',
+  });
+  await app.watch();
+  at = 30000; output = paneLine(25000);
+  await assert.doesNotReject(app.watch());
+});
+
+test('GET /folders ordina, deduplica e ignora file rotto o assente', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agz-folders-'));
+  try {
+    const agent = join(root, 'agente'), project = join(root, 'progetto con spazi');
+    await Promise.all([mkdir(agent), mkdir(project)]);
+    const config = join(root, 'claude.json'), missing = join(root, 'mancante');
+    await writeFile(config, JSON.stringify({
+      projects: {
+        [agent]: { valoreSegreto: 'non leggere' },
+        [project]: { altroValore: 'non restituire' },
+        [missing]: { valore: 'non restituire' },
+      },
+      altro: 'non leggere',
+    }));
+    const { app } = fixture({ panes: paneLine(0, agent), claudeConfigPath: config });
+    await withServers(app, async ({ api }) => {
+      const first = await call(api, '/folders');
+      assert.equal(first.status, 200);
+      assert.deepEqual(first.data, { folders: [agent, project] });
+      assert.ok(!first.text.includes('non leggere'));
+      assert.ok(!first.text.includes('non restituire'));
+      await writeFile(config, '{ rotto');
+      assert.deepEqual((await call(api, '/folders')).data, { folders: [agent] });
+      await rm(config, { force: true });
+      assert.deepEqual((await call(api, '/folders')).data, { folders: [agent] });
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('POST /agents valida agente e cartella', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agz-agents-'));
+  try {
+    const file = join(root, 'file'), missing = join(root, 'mancante');
+    await writeFile(file, 'x');
+    const { app, calls } = fixture();
+    await withServers(app, async ({ api }) => {
+      for (const body of [
+        { agent: 'sconosciuto', cwd: root },
+        { agent: 'claude', cwd: 'relativa' },
+        { agent: 'claude', cwd: file },
+        { agent: 'claude', cwd: missing },
+      ]) {
+        const res = await call(api, '/agents', { method: 'POST', body });
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      assert.equal(calls.length, 0);
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('POST /agents passa argomenti letterali a tmux e gestisce i nomi duplicati', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agz-agents-'));
+  try {
+    const cwd = join(root, 'cartella $(whoami)');
+    await mkdir(cwd);
+    const base = 'claude-cartella---whoami-';
+    const { app, calls } = fixture({ sessions: [base, `${base}-2`], newPane: '%5\n' });
+    await withServers(app, async ({ api }) => {
+      const res = await call(api, '/agents', { method: 'POST', body: { agent: 'claude', cwd } });
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.data, { pane: '%5' });
+      assert.deepEqual(calls, [
+        ['has-session', '-t', `=${base}`],
+        ['has-session', '-t', `=${base}-2`],
+        ['has-session', '-t', `=${base}-3`],
+        ['new-session', '-d', '-P', '-F', '#{pane_id}', '-s', `${base}-3`, '-c', cwd],
+        ['send-keys', '-t', '%5', '-l', '--', 'claude'],
+        ['send-keys', '-t', '%5', 'Enter'],
+      ]);
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('POST /agents nasconde gli errori interni di tmux', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agz-agents-'));
+  try {
+    const cwd = join(root, 'progetto');
+    await mkdir(cwd);
+    const { app } = fixture({ failNewSession: true });
+    await withServers(app, async ({ api }) => {
+      const res = await call(api, '/agents', { method: 'POST', body: { agent: 'claude', cwd } });
+      assert.equal(res.status, 500);
+      assert.deepEqual(res.data, { error: "Impossibile avviare l'agente" });
+      assert.ok(!res.text.includes('dettagli interni'));
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

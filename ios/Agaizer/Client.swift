@@ -4,6 +4,12 @@ import CryptoKit
 
 struct ClientError: Error, LocalizedError, Sendable {
     let message: String
+    let statusCode: Int?
+
+    init(message: String, statusCode: Int? = nil) {
+        self.message = message
+        self.statusCode = statusCode
+    }
 
     var errorDescription: String? { message }
 }
@@ -23,6 +29,15 @@ private struct KeyInput: Encodable {
 
 private struct DecisionInput: Encodable {
     let decision: String
+}
+
+private struct LaunchInput: Encodable {
+    let agent: String
+    let cwd: String
+}
+
+private struct FoldersResponse: Decodable {
+    let folders: [String]
 }
 
 private final class PinnedSessionDelegate: NSObject, URLSessionDelegate {
@@ -81,6 +96,16 @@ actor Client {
     func metrics() async throws -> MetricsResponse {
         let data = try await request(path: "/metrics")
         return try decode(MetricsResponse.self, from: data)
+    }
+
+    func folders() async throws -> [String] {
+        let data = try await request(path: "/folders")
+        return try decode(FoldersResponse.self, from: data).folders
+    }
+
+    func launch(agent: String, cwd: String) async throws {
+        let body = try JSONEncoder().encode(LaunchInput(agent: agent, cwd: cwd))
+        _ = try await request(path: "/agents", method: "POST", body: body)
     }
 
     func screen(pane: String) async throws -> ScreenResponse {
@@ -147,7 +172,10 @@ actor Client {
                 throw ClientError(message: "Risposta del server non valida.")
             }
             guard (200..<300).contains(httpResponse.statusCode) else {
-                throw ClientError(message: serverError(data) ?? "Errore HTTP \(httpResponse.statusCode).")
+                throw ClientError(
+                    message: serverError(data) ?? "Errore HTTP \(httpResponse.statusCode).",
+                    statusCode: httpResponse.statusCode
+                )
             }
             return data
         } catch let error as ClientError {

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const EVENTS = ['PermissionRequest', 'UserPromptSubmit', 'Stop', 'SessionStart', 'SessionEnd'];
 const LABEL = 'local.agaizer.daemon';
 // Copia fuori da Scrivania: launchd può non avere il permesso di leggerla.
-const FILES = ['main.mjs', 'core.mjs', 'metrics.mjs', 'hook.sh'];
+const FILES = ['main.mjs', 'core.mjs', 'metrics.mjs', 'agents.mjs', 'hook.sh'];
 
 export function withoutHooks(config, script) {
   const result = structuredClone(config);

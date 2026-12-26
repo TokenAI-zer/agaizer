@@ -13,6 +13,10 @@ import { ensureData, isAllowedAddress, notify, pairingLink, resolveComputerName,
 const HOME_SCRIPT = fileURLToPath(new URL('./hook.sh', import.meta.url));
 const MAIN_SCRIPT = fileURLToPath(new URL('./main.mjs', import.meta.url));
 const PANE = '%3\tlavoro\t1\ttitolo\t/Users/x/progetto\tclaude\t/dev/ttys004\t0\n';
+
+function paneAt(activity) {
+  return `%3\tlavoro\t1\ttitolo\t/Users/x/progetto\tclaude\t/dev/ttys004\t${activity / 1000}\n`;
+}
 const FIXED_NOTICE = 'Un agente aspetta una tua decisione';
 
 function deferred() {
@@ -106,7 +110,7 @@ test('filtro indirizzi privati e IPv4 mappata', async () => {
 
 test('avviso ntfy senza dati dell\'approvazione', async () => {
   let call;
-  await notify('agaizer-test', async (url, options) => {
+  await notify('agaizer-test', FIXED_NOTICE, async (url, options) => {
     call = { url, options };
     return { ok: true };
   });
@@ -119,7 +123,17 @@ test('avviso ntfy senza dati dell\'approvazione', async () => {
   for (const privateData of ['rm -rf', '/Users/', 'progetto']) {
     assert.ok(!serialized.includes(privateData));
   }
-  await notify('agaizer-test', async () => { throw new Error('rete assente'); });
+  await notify('agaizer-test', FIXED_NOTICE, async () => { throw new Error('rete assente'); });
+});
+
+test('avviso di fine lavoro usa il testo fisso richiesto', async () => {
+  let call;
+  await notify('agaizer-test', 'Un agente ha finito', async (url, options) => {
+    call = { url, options };
+    return { ok: true };
+  });
+  assert.equal(call.options.body, 'Un agente ha finito');
+  assert.ok(!JSON.stringify(call.options).includes('/Users/'));
 });
 
 test('nome del Mac da scutil con ripiego su hostname', async () => {
@@ -213,6 +227,57 @@ test('hook.sh con demone acceso passa stdin e pane', async () => {
     } finally {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+test('serve invia l’avviso di fine lavoro dal watch periodico', async () => {
+  await withHome(async (home) => {
+    let at = 0, output = paneAt(0), scans = 0;
+    const notices = [];
+    const running = await serve({
+      home, port: 0, now: () => at, watchIntervalMs: 20,
+      tmux: async (args) => {
+        if (args[0] === 'list-panes') { scans++; return output; }
+        throw new Error('comando inatteso');
+      },
+      ps: async () => '',
+      fetch: async (url, options) => { notices.push(options.body); return { ok: true }; },
+    });
+    try {
+      await waitFor(() => scans >= 1);
+      at = 30000; output = paneAt(25000);
+      await waitFor(() => notices.includes('Un agente ha finito'));
+      assert.deepEqual(notices, ['Un agente ha finito']);
+    } finally { await running.close(); }
+  });
+});
+
+test('watch di serve non si sovrappone e si ferma con close', async () => {
+  await withHome(async (home) => {
+    let release, scans = 0;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const running = await serve({
+      home, port: 0, watchIntervalMs: 10,
+      tmux: async (args) => {
+        if (args[0] !== 'list-panes') throw new Error('comando inatteso');
+        scans++;
+        if (scans === 1) await gate;
+        return '';
+      },
+    });
+    try {
+      await waitFor(() => scans >= 1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(scans, 1);
+      release();
+      await running.close();
+      const stopped = scans;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(scans, stopped);
+    } finally {
+      release();
+      await running.close();
     }
   });
 });
