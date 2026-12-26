@@ -19,8 +19,8 @@
 		<true/>
 	</dict>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Agaizer usa Face ID per proteggere l'accesso ai tuoi Mac.</string>
+	<string>Agaizer uses Face ID to protect access to your Macs.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Serve per collegarsi al tuo Mac.</string>
+	<string>Used to connect to your Mac.</string>
 </dict>
 </plist>

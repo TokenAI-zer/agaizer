@@ -44,14 +44,14 @@ export async function resolveComputerName(exec = execFile, host = hostname) {
     });
     const name = String(stdout || '').trim();
     if (name) return name;
-  } catch { /* Il nome non deve impedire l'avvio. */ }
+  } catch { /* The name must not prevent startup. */ }
   return host();
 }
 
 function configuredPort() {
   if (process.env.AGAIZER_PORT === undefined) return 8787;
   const port = Number(process.env.AGAIZER_PORT);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('AGAIZER_PORT non valido');
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid AGAIZER_PORT');
   return port;
 }
 
@@ -105,7 +105,7 @@ async function ensureCertificate(home) {
     const keyTmp = join(temporary, 'key.pem'), certTmp = join(temporary, 'cert.pem');
     await openssl([
       'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
-      // Senza curva con nome i client Apple rifiutano il certificato.
+      // Without a named curve, Apple clients reject the certificate.
       '-pkeyopt', 'ec_param_enc:named_curve',
       '-nodes', '-days', '3650', '-subj', '/CN=agaizer', '-keyout', keyTmp, '-out', certTmp,
     ]);
@@ -125,7 +125,7 @@ export async function ensureData(home = dataHome()) {
   await chmod(directory, 0o700);
   const config = await ensureConfig(directory);
   if (typeof config.token !== 'string' || typeof config.ntfyTopic !== 'string') {
-    throw new Error('config.json non valida');
+    throw new Error('Invalid config.json');
   }
   const { key, cert } = await ensureCertificate(directory);
   const configPath = join(directory, 'config.json');
@@ -134,7 +134,7 @@ export async function ensureData(home = dataHome()) {
   return { home: directory, config, key, cert, configPath, keyPath, certPath };
 }
 
-const APPROVAL_NOTICE = 'Un agente aspetta una tua decisione';
+const APPROVAL_NOTICE = 'An agent is waiting for your decision';
 
 export async function notify(topic, text, fetchImpl) {
   try {
@@ -145,7 +145,7 @@ export async function notify(topic, text, fetchImpl) {
       signal: AbortSignal.timeout(5000),
     });
   } catch {
-    // Un avviso non deve mai interrompere il demone.
+    // A notification must never interrupt the daemon.
   }
 }
 
@@ -154,7 +154,7 @@ function probeSocket(path) {
     const socket = net.connect(path);
     const timer = setTimeout(() => {
       socket.destroy();
-      reject(new Error('Socket hook non raggiungibile'));
+      reject(new Error('Hook socket unreachable'));
     }, 1000);
     socket.once('connect', () => {
       clearTimeout(timer);
@@ -177,8 +177,8 @@ async function prepareSocket(path) {
     if (error.code === 'ENOENT') return;
     throw error;
   }
-  if (!info.isSocket()) throw new Error('hook.sock non è un socket');
-  if (await probeSocket(path)) throw new Error('hook.sock già in uso');
+  if (!info.isSocket()) throw new Error('hook.sock is not a socket');
+  if (await probeSocket(path)) throw new Error('hook.sock already in use');
   try {
     await unlink(path);
   } catch (error) {
@@ -275,7 +275,7 @@ export function pairingLink(host, config, cert, port = configuredPort()) {
 export async function main(args = process.argv.slice(2)) {
   const [command, host] = args;
   if (command === 'pair') {
-    if (!host) throw new Error('Uso: pair <host>');
+    if (!host) throw new Error('Usage: pair <host>');
     const data = await ensureData();
     console.log(pairingLink(host, data.config, data.cert));
     console.log(`ntfy: ${data.config.ntfyTopic}`);
@@ -289,7 +289,7 @@ export async function main(args = process.argv.slice(2)) {
     process.once('SIGINT', stop);
     return;
   }
-  throw new Error('Uso: main.mjs serve|pair <host>');
+  throw new Error('Usage: main.mjs serve|pair <host>');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

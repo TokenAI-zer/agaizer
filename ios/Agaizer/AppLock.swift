@@ -176,7 +176,7 @@ final class AppLock {
 
         needsAutomaticAuthentication = false
         Task { @MainActor in
-            _ = await authenticate(reason: "Sblocca Agaizer")
+            _ = await authenticate(reason: L("Unlock Agaizer"))
             if scenePhase == .active, isLocked, needsAutomaticAuthentication {
                 startAutomaticAuthenticationIfNeeded()
             }
@@ -211,18 +211,20 @@ final class AppLock {
 struct LockCoverView: View {
     weak var appLock: AppLock?
     @AppStorage("theme") private var theme = Theme.system
+    @AppStorage("language") private var language = AppLanguage.english
 
     var body: some View {
+        let _ = language // redraws when the language changes
         VStack(spacing: 20) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 52))
-            Text("Agaizer è bloccata")
+            Text(L("Agaizer is locked"))
                 .font(.title2)
                 .multilineTextAlignment(.center)
-            Button("Sblocca") {
+            Button(L("Unlock")) {
                 guard let appLock else { return }
                 Task { @MainActor in
-                    _ = await appLock.authenticate(reason: "Sblocca Agaizer")
+                    _ = await appLock.authenticate(reason: L("Unlock Agaizer"))
                 }
             }
             .buttonStyle(.borderedProminent)

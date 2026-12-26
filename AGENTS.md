@@ -8,7 +8,7 @@ People: start from [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Layout
 - `server/`: daemon. Node 22, ES modules, no npm dependencies.
-  - `core.mjs` HTTP routes, tmux scan, approvals. `agents.mjs` launching agents and finished-work alerts. `metrics.mjs` Mac stats and tokens/s.
+  - `core.mjs` HTTP routes, tmux scan, approvals. `agents.mjs` launching agents and finished-work alerts. `metrics.mjs` Mac stats, tokens/s and context. `pi-extension.js` sends pi's numbers.
   - `main.mjs` certificate, pairing, network filter, ntfy. `hook.sh` bridge for Claude Code and Codex hooks. `install.mjs` installer.
 - `ios/Agaizer/`: SwiftUI app, Swift 6, iOS 26+, no third-party dependencies.
   - `Fleet` holds all paired Macs, `AppModel` is one Mac, `Client` is HTTPS with certificate pinning, `AppLock` is Face ID.
@@ -21,13 +21,16 @@ People: start from [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md)
 - Do not run `install.mjs`, edit `~/.claude` or `~/.codex`, or kill tmux sessions you did not create, unless the user asks.
 - Use an isolated tmux (`tmux -L test`) and `AGAIZER_HOME`/`AGAIZER_PORT` for manual tests.
 - Original work only: no code, text, artwork or icons from other apps.
-- Interface strings are currently Italian. Docs, issues and commit messages: English.
+- Interface strings go through `L("English text")` with en, fr, es, it, de in `Localizable.xcstrings`. Docs, issues and commit messages: English.
 
 ## Traps already hit
 - Keep `.navigationBarTitleDisplayMode(.inline)` in `AgentDetailView`: with a large title the layout loops forever and the app freezes.
 - Two Macs can have the same pane id (`%0`): always pair it with the Mac's fingerprint.
 - The certificate needs `named_curve`, or Apple's TLS rejects it while Node accepts it (`tls.test.mjs`).
 - Face ID makes the app `.inactive`: lock on `.background` only.
+- Codex runs hooks from a shared background server, without `TMUX_PANE`: the daemon matches the pane by folder. `codex --no-daemon` keeps the pane.
+- `L("...")` needs an explicit `en` value in the catalog, or `en.lproj` is not built and English falls back to the phone's language.
+- A view that uses `L` must read `language` in its body, or it is not redrawn when the language changes.
 - `tmux has-session -t name` also matches prefixes: use `=name`.
 
 ## Check your work

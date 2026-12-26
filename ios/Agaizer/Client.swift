@@ -124,7 +124,7 @@ actor Client {
 
     func send(pane: String, key: String) async throws {
         guard ["Enter", "Escape", "Up", "Down", "Tab", "C-c"].contains(key) else {
-            throw ClientError(message: "Tasto non ammesso.")
+            throw ClientError(message: L("Key not allowed."))
         }
         let body = try JSONEncoder().encode(KeyInput(key: key))
         _ = try await request(path: try panePath(pane, endpoint: "input"), method: "POST", body: body)
@@ -134,7 +134,7 @@ actor Client {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         guard let encodedID = id.addingPercentEncoding(withAllowedCharacters: allowed), !encodedID.isEmpty else {
-            throw ClientError(message: "ID della richiesta non valido.")
+            throw ClientError(message: L("Invalid request ID."))
         }
         let body = try JSONEncoder().encode(DecisionInput(decision: allow ? "allow" : "deny"))
         _ = try await request(path: "/approvals/\(encodedID)", method: "POST", body: body)
@@ -143,7 +143,7 @@ actor Client {
     private func panePath(_ pane: String, endpoint: String) throws -> String {
         let id = pane.hasPrefix("%") ? String(pane.dropFirst()) : pane
         guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else {
-            throw ClientError(message: "Pane non valido.")
+            throw ClientError(message: L("Invalid pane."))
         }
         return "/panes/\(id)/\(endpoint)"
     }
@@ -155,7 +155,7 @@ actor Client {
         components.port = pairing.port
         components.path = path
         guard let url = components.url else {
-            throw ClientError(message: "URL del server non valida.")
+            throw ClientError(message: L("Invalid server URL."))
         }
 
         var urlRequest = URLRequest(url: url)
@@ -169,11 +169,11 @@ actor Client {
         do {
             let (data, response) = try await session.data(for: urlRequest)
             guard let httpResponse = response as? HTTPURLResponse else {
-                throw ClientError(message: "Risposta del server non valida.")
+                throw ClientError(message: L("Invalid server response."))
             }
             guard (200..<300).contains(httpResponse.statusCode) else {
                 throw ClientError(
-                    message: serverError(data) ?? "Errore HTTP \(httpResponse.statusCode).",
+                    message: serverError(data) ?? L("HTTP error \(httpResponse.statusCode)."),
                     statusCode: httpResponse.statusCode
                 )
             }

@@ -53,6 +53,9 @@ struct TokenMetric: Codable, Sendable {
     let pane: String?
     let agent: String?
     let tokensPerSecond: Double?
+    let prefillPerSecond: Double?
+    let contextUsed: Int64?
+    let contextWindow: Int64?
     let at: Int64?
 }
 

@@ -4,6 +4,14 @@ import UIKit
 enum Theme: String, CaseIterable {
     case system = "Sistema", light = "Chiaro", dark = "Scuro"
 
+    var title: String {
+        switch self {
+        case .system: return L("System")
+        case .light: return L("Light")
+        case .dark: return L("Dark")
+        }
+    }
+
     var colorScheme: ColorScheme? {
         switch self {
         case .system: nil
@@ -30,6 +38,7 @@ private struct AgentReference: Identifiable, Hashable {
 
 struct ContentView: View {
     @AppStorage("theme") private var theme = Theme.system
+    @AppStorage("language") private var language = AppLanguage.english
     @Bindable var fleet: Fleet
     @Bindable var appLock: AppLock
     @Environment(\.scenePhase) private var scenePhase
@@ -42,6 +51,7 @@ struct ContentView: View {
     }
 
     var body: some View {
+        let _ = language // redraws when the language changes
         Group {
             if fleet.macs.isEmpty {
                 NavigationStack {
@@ -54,7 +64,7 @@ struct ContentView: View {
                         AgentListView(fleet: fleet, appLock: appLock, showAddPairing: $showPairingSheet)
                             .navigationTitle("AGAIZER")
                     }
-                    .tabItem { Label("Agenti", systemImage: "terminal") }
+                    .tabItem { Label(L("Agents"), systemImage: "terminal") }
                     .tag(0)
                     NavigationStack {
                         MacView(fleet: fleet, selectedMacID: $selectedMacID)
@@ -64,7 +74,7 @@ struct ContentView: View {
                     NavigationStack {
                         SettingsView(fleet: fleet, appLock: appLock, showAddPairing: $showPairingSheet)
                     }
-                    .tabItem { Label("Impostazioni", systemImage: "gearshape") }
+                    .tabItem { Label(L("Settings"), systemImage: "gearshape") }
                     .tag(2)
                 }
             }
@@ -153,29 +163,31 @@ struct ContentView: View {
 
 struct PairingView: View {
     @Bindable var fleet: Fleet
+    @AppStorage("language") private var language = AppLanguage.english
     @State private var link = ""
 
     var body: some View {
+        let _ = language // redraws when the language changes
         if let pairing = fleet.pendingPairing {
             PairingConfirmationView(fleet: fleet, pairing: pairing)
         } else {
             VStack(spacing: 16) {
                 Image(systemName: "link.circle")
                     .font(.system(size: 48))
-                Text("Abbina il telefono al Mac")
+                Text(L("Pair the phone with the Mac"))
                     .font(.title2)
                     .multilineTextAlignment(.center)
-                TextField("Incolla qui agaizer://pair?...", text: $link, axis: .vertical)
+                TextField(L("Paste agaizer://pair?... here"), text: $link, axis: .vertical)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
                 HStack {
-                    Button("Incolla") {
+                    Button(L("Paste")) {
                         if let pasted = UIPasteboard.general.string {
                             link = pasted
                         }
                     }
-                    Button("Continua") {
+                    Button(L("Continue")) {
                         fleet.beginPairing(link)
                     }
                     .buttonStyle(.borderedProminent)
@@ -195,16 +207,18 @@ struct PairingView: View {
 struct PairingConfirmationView: View {
     @Bindable var fleet: Fleet
     let pairing: Pairing
+    @AppStorage("language") private var language = AppLanguage.english
 
     var body: some View {
+        let _ = language // redraws when the language changes
         VStack(spacing: 20) {
             Image(systemName: "lock.circle")
                 .font(.system(size: 48))
-            Text("Conferma abbinamento")
+            Text(L("Confirm pairing"))
                 .font(.title2)
-            Text("Connettersi a \(pairing.host):\(pairing.port)?")
+            Text(L("Connect to \(pairing.host):\(pairing.port)?"))
                 .multilineTextAlignment(.center)
-            Text("Il token sarà salvato nel Portachiavi di questo dispositivo.")
+            Text(L("The token will be saved in this device's Keychain."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -213,10 +227,10 @@ struct PairingConfirmationView: View {
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
             }
-            Button("Annulla", role: .cancel) {
+            Button(L("Cancel"), role: .cancel) {
                 fleet.pendingPairing = nil
             }
-            Button("Abbina") {
+            Button(L("Pair")) {
                 fleet.confirmPairing(pairing)
             }
             .buttonStyle(.borderedProminent)
@@ -228,6 +242,7 @@ struct PairingConfirmationView: View {
 struct AgentListView: View {
     @Bindable var fleet: Fleet
     @Bindable var appLock: AppLock
+    @AppStorage("language") private var language = AppLanguage.english
     @Binding var showAddPairing: Bool
     @State private var showNewAgent = false
 
@@ -242,6 +257,7 @@ struct AgentListView: View {
     }
 
     var body: some View {
+        let _ = language // redraws when the language changes
         List {
             if let error = fleet.pairingError {
                 Section {
@@ -250,9 +266,9 @@ struct AgentListView: View {
                 }
             }
 
-            Section("Richieste") {
+            Section(L("Requests")) {
                 if requests.isEmpty {
-                    Text("Nessuna richiesta")
+                    Text(L("No requests"))
                 } else {
                     ForEach(requests, id: \.id) { reference in
                         NavigationLink(value: reference) {
@@ -266,9 +282,9 @@ struct AgentListView: View {
             }
 
             ForEach(fleet.macs, id: \.pairing.fp) { mac in
-                Section(fleet.macs.count > 1 ? "Agenti · \(mac.displayName)" : "Agenti") {
+                Section(fleet.macs.count > 1 ? L("Agents · \(mac.displayName)") : L("Agents")) {
                     if let error = mac.connectionError {
-                        Text("Dati non aggiornati")
+                        Text(L("Data may be out of date"))
                             .font(.headline)
                         ConnectionErrorView(message: error)
                     }
@@ -277,7 +293,7 @@ struct AgentListView: View {
                             .foregroundStyle(.red)
                     }
                     if mac.state.agents.isEmpty {
-                        Text("Nessun agente")
+                        Text(L("No agents"))
                     } else {
                         ForEach(
                             mac.state.agents.map { AgentReference(fp: mac.pairing.fp, agent: $0) },
@@ -293,15 +309,15 @@ struct AgentListView: View {
         }
         .toolbar {
             Menu {
-                Button("Nuovo agente") {
+                Button(L("New agent")) {
                     showNewAgent = true
                 }
-                Button("Aggiungi un Mac") {
+                Button(L("Add a Mac")) {
                     showAddPairing = true
                 }
             } label: {
                 Image(systemName: "plus")
-                    .accessibilityLabel("Aggiungi")
+                    .accessibilityLabel(L("Add"))
             }
         }
         .sheet(isPresented: $showNewAgent) {
@@ -321,14 +337,14 @@ struct AgentListView: View {
                     appLock: appLock
                 )
             } else {
-                Text("Mac non più presente")
+                Text(L("Mac no longer present"))
             }
         }
         .navigationDestination(for: AgentReference.self) { reference in
             if let model = fleet.macs.first(where: { $0.pairing.fp == reference.fp }) {
                 AgentDetailView(model: model, agent: reference.agent)
             } else {
-                Text("Mac non più presente")
+                Text(L("Mac no longer present"))
             }
         }
     }
@@ -365,8 +381,10 @@ struct ApprovalRow: View {
 
 struct AgentRow: View {
     let agent: Agent
+    @AppStorage("language") private var language = AppLanguage.english
 
     var body: some View {
+        let _ = language // redraws when the language changes
         HStack(spacing: 10) {
             Circle()
                 .fill(statusColor(agent.status))
@@ -393,6 +411,7 @@ struct ApprovalDetailView: View {
     let approval: Approval
     let showMacName: Bool
     @Bindable var appLock: AppLock
+    @AppStorage("language") private var language = AppLanguage.english
     @Environment(\.dismiss) private var dismiss
 
     private var isDecidedOrExpired: Bool {
@@ -400,6 +419,7 @@ struct ApprovalDetailView: View {
     }
 
     var body: some View {
+        let _ = language // redraws when the language changes
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let error = model.connectionError {
@@ -409,39 +429,39 @@ struct ApprovalDetailView: View {
                     Text(error)
                         .foregroundStyle(.red)
                 }
-                Text("Richiesta di \(approval.agent)")
+                Text(L("Request from \(approval.agent)"))
                     .font(.headline)
-                Text("Strumento: \(approval.tool)")
+                Text(L("Tool: \(approval.tool)"))
                 if showMacName {
-                    Text("Mac: \(model.displayName)")
+                    Text(L("Mac: \(model.displayName)"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                Text("Comando")
+                Text(L("Command"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(approval.detail)
                     .font(.system(.body, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-                Text("Cartella")
+                Text(L("Folder"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(approval.cwd)
                     .textSelection(.enabled)
                 if isDecidedOrExpired {
-                    Text("Già decisa o scaduta")
+                    Text(L("Already decided or expired"))
                         .font(.headline)
                         .foregroundStyle(.orange)
                 }
                 HStack(spacing: 12) {
-                    Button("Approva") {
+                    Button(L("Approve")) {
                         Task { @MainActor in
                             let recentlyAuthenticated = appLock.lastSuccessfulAuthentication.map {
                                 Date().timeIntervalSince($0) < 60
                             } ?? false
                             if appLock.requireFaceID && !appLock.passcodeNotSet && !recentlyAuthenticated {
-                                guard await appLock.authenticate(reason: "Approva la richiesta") else { return }
+                                guard await appLock.authenticate(reason: L("Approve the request")) else { return }
                             }
                             guard await model.approvalIsAvailable(id: approval.id) else { return }
                             if await model.decide(id: approval.id, allow: true) {
@@ -451,7 +471,7 @@ struct ApprovalDetailView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(model.isSending || appLock.isAuthenticating || model.connectionError != nil || isDecidedOrExpired)
-                    Button("Nega", role: .destructive) {
+                    Button(L("Deny"), role: .destructive) {
                         Task { @MainActor in
                             if await model.decide(id: approval.id, allow: false) {
                                 dismiss()
@@ -463,7 +483,7 @@ struct ApprovalDetailView: View {
             }
             .padding()
         }
-        .navigationTitle("Richiesta")
+        .navigationTitle(L("Request"))
         .onAppear {
             model.screenChanged()
         }
@@ -476,9 +496,11 @@ struct ApprovalDetailView: View {
 struct AgentDetailView: View {
     @Bindable var model: AppModel
     let agent: Agent
+    @AppStorage("language") private var language = AppLanguage.english
     @State private var inputText = ""
 
     var body: some View {
+        let _ = language // redraws when the language changes
         VStack(spacing: 12) {
             if let error = model.connectionError {
                 ConnectionErrorView(message: error)
@@ -488,7 +510,7 @@ struct AgentDetailView: View {
                     .foregroundStyle(.red)
             }
             ScrollView([.horizontal, .vertical]) {
-                Text(model.screenText.isEmpty ? "Schermo vuoto o in caricamento…" : model.screenText)
+                Text(model.screenText.isEmpty ? L("Screen empty or loading…") : model.screenText)
                     .font(.system(size: 11, design: .monospaced))
                     .fixedSize()
                     .textSelection(.enabled)
@@ -497,7 +519,7 @@ struct AgentDetailView: View {
             .defaultScrollAnchor(.bottomLeading)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-            TextField("Comando da inviare", text: $inputText, axis: .vertical)
+            TextField(L("Command to send"), text: $inputText, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .disabled(model.isSending)
                 .onSubmit {
@@ -506,10 +528,10 @@ struct AgentDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     keyButton("Esc", key: "Escape")
-                    keyButton("Su", key: "Up")
-                    keyButton("Giù", key: "Down")
+                    keyButton(L("Up"), key: "Up")
+                    keyButton(L("Down"), key: "Down")
                     keyButton("Tab", key: "Tab")
-                    Button("Invio") {
+                    Button(L("Enter")) {
                         sendText()
                     }
                     .buttonStyle(.borderedProminent)
@@ -556,14 +578,16 @@ struct AgentDetailView: View {
 
 struct ConnectionErrorView: View {
     let message: String
+    @AppStorage("language") private var language = AppLanguage.english
 
     var body: some View {
+        let _ = language // redraws when the language changes
         VStack(alignment: .leading, spacing: 8) {
-            Label("Errore di connessione", systemImage: "exclamationmark.triangle")
+            Label(L("Connection error"), systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.red)
                 .font(.headline)
             Text(message)
-            Text("Se non riesci a connetterti, controlla la VPN e che il Mac sia acceso e raggiungibile.")
+            Text(L("If you can't connect, check the VPN and that the Mac is on and reachable."))
                 .foregroundStyle(.secondary)
         }
         .font(.footnote)
@@ -574,10 +598,10 @@ struct ConnectionErrorView: View {
 
 private func statusText(_ status: String) -> String {
     switch status {
-    case "waiting": return "In attesa di approvazione"
-    case "working": return "Lavoro in corso"
-    case "idle": return "Inattivo"
-    default: return "Sconosciuto"
+    case "waiting": return L("Waiting for approval")
+    case "working": return L("Working")
+    case "idle": return L("Idle")
+    default: return L("Unknown")
     }
 }
 

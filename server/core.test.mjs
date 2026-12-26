@@ -14,6 +14,10 @@ function paneLine(activity = 0, cwd = '/Users/x/progetto') {
   return `%3\tlavoro\t1\ttitolo\t${cwd}\tclaude\t/dev/ttys004\t${activity / 1000}\n`;
 }
 
+function piPane(activity = 0) {
+  return `%3\tlavoro\t1\ttitolo\t/Users/x/progetto\tpi\t/dev/ttys004\t${activity / 1000}\n`;
+}
+
 function fixture(overrides = {}) {
   const calls = [];
   const tmux = async (args) => {
@@ -103,6 +107,13 @@ function hookRequest(base, body, signal) {
   }).then((response) => ({ response }), (error) => ({ error }));
 }
 
+async function piHook(base, body) {
+  const response = await fetch(`${base}/hook?agent=pi&pane=%253`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return { status: response.status, text: await response.text() };
+}
+
 function born() {
   let resolve;
   const promise = new Promise((r) => { resolve = r; });
@@ -117,7 +128,7 @@ async function waitFor(check) {
   assert.fail('condizione non raggiunta');
 }
 
-test('401 senza token', async () => {
+test('401 without a token', async () => {
   const { app } = fixture();
   await withServers(app, async ({ api }) => {
     const res = await call(api, '/state', { token: null });
@@ -126,7 +137,7 @@ test('401 senza token', async () => {
   });
 });
 
-test('hook senza token e allow, waiting e seconda decisione 409', async () => {
+test('hook without a token and allow, waiting and second decision 409', async () => {
   const notification = born();
   let approval;
   const { app } = fixture({
@@ -158,7 +169,7 @@ test('hook senza token e allow, waiting e seconda decisione 409', async () => {
   });
 });
 
-test('deny restituisce il messaggio al terminale', async () => {
+test('deny returns the message to the terminal', async () => {
   const notification = born();
   const { app } = fixture({ onApproval: notification.resolve });
   await withServers(app, async ({ api, hook }) => {
@@ -171,13 +182,13 @@ test('deny restituisce il messaggio al terminale', async () => {
     assert.deepEqual(await response.json(), {
       hookSpecificOutput: {
         hookEventName: 'PermissionRequest',
-        decision: { behavior: 'deny', message: 'Negato dal telefono' },
+        decision: { behavior: 'deny', message: 'Denied from the phone' },
       },
     });
   });
 });
 
-test('scadenza con corpo vuoto', async () => {
+test('expiration with an empty body', async () => {
   const notification = born();
   const { app } = fixture({ onApproval: notification.resolve, approvalTimeoutMs: 20 });
   await withServers(app, async ({ api, hook }) => {
@@ -194,7 +205,7 @@ test('scadenza con corpo vuoto', async () => {
   });
 });
 
-test('connessione chiusa dall\'agente toglie la richiesta', async () => {
+test('connection closed by the agent removes the request', async () => {
   const notification = born();
   const { app } = fixture({ onApproval: notification.resolve });
   await withServers(app, async ({ api, hook }) => {
@@ -208,7 +219,7 @@ test('connessione chiusa dall\'agente toglie la richiesta', async () => {
   });
 });
 
-test('eventi hook senza token aggiornano lo stato', async () => {
+test('hook events without a token update the state', async () => {
   const { app } = fixture();
   await withServers(app, async ({ api, hook }) => {
     for (const [event, status] of [['UserPromptSubmit', 'working'], ['Stop', 'idle'], ['SessionStart', 'idle']]) {
@@ -226,7 +237,7 @@ test('eventi hook senza token aggiornano lo stato', async () => {
   });
 });
 
-test('id pane non valido', async () => {
+test('invalid pane ID', async () => {
   const { app, calls } = fixture();
   await withServers(app, async ({ api }) => {
     const res = await call(api, '/panes/abc/input', { method: 'POST', body: { text: 'ciao', enter: true } });
@@ -235,7 +246,7 @@ test('id pane non valido', async () => {
   });
 });
 
-test('chiave non ammessa', async () => {
+test('key not allowed', async () => {
   const { app } = fixture();
   await withServers(app, async ({ api }) => {
     const res = await call(api, '/panes/3/input', { method: 'POST', body: { key: 'F12' } });
@@ -243,7 +254,7 @@ test('chiave non ammessa', async () => {
   });
 });
 
-test('corpo oltre 64 KiB', async () => {
+test('body over 64 KiB', async () => {
   const { app } = fixture();
   await withServers(app, async ({ api }) => {
     const res = await call(api, '/panes/3/input', { method: 'POST', body: { text: 'x'.repeat(64 * 1024 + 1) } });
@@ -251,7 +262,7 @@ test('corpo oltre 64 KiB', async () => {
   });
 });
 
-test('hook accetta un corpo di 200 KiB', async () => {
+test('hook accepts a 200 KiB body', async () => {
   const { app } = fixture();
   await withServers(app, async ({ hook }) => {
     const response = await fetch(`${hook}/hook?agent=claude&pane=%253`, {
@@ -263,7 +274,7 @@ test('hook accetta un corpo di 200 KiB', async () => {
   });
 });
 
-test('state contiene il nome del Mac', async () => {
+test('state contains the Mac name', async () => {
   const { app } = fixture({ name: 'Mac Studio' });
   await withServers(app, async ({ api }) => {
     const res = await call(api, '/state');
@@ -273,7 +284,7 @@ test('state contiene il nome del Mac', async () => {
   });
 });
 
-test('tmux spento restituisce stato vuoto', async () => {
+test('tmux stopped returns an empty state', async () => {
   const app = createApp({ token: TOKEN, tmux: async () => { throw new Error('no server'); } });
   await withServers(app, async ({ api }) => {
     const res = await call(api, '/state');
@@ -282,7 +293,7 @@ test('tmux spento restituisce stato vuoto', async () => {
   });
 });
 
-test('input testo e chiave usano send-keys separati', async () => {
+test('text and key input use separate send-keys calls', async () => {
   const { app, calls } = fixture();
   await withServers(app, async ({ api }) => {
     const text = await call(api, '/panes/3/input', { method: 'POST', body: { text: 'ciao', enter: true } });
@@ -295,7 +306,7 @@ test('input testo e chiave usano send-keys separati', async () => {
   });
 });
 
-test('sessione tmux chiamata pi non cambia i campi', async () => {
+test('tmux session named pi does not change the fields', async () => {
   const panes = '%3\tpi\t1\ttitolo\t/Users/x/progetto\tclaude\t/dev/ttys004\t0\n';
   const { app } = fixture({ panes });
   await withServers(app, async ({ api }) => {
@@ -306,7 +317,7 @@ test('sessione tmux chiamata pi non cambia i campi', async () => {
   });
 });
 
-test('riconosce un agente node tramite ps sul proprio tty', async () => {
+test('recognizes a node agent via ps on its own tty', async () => {
   const panes = '%4\tlavoro\t2\ttitolo\t/tmp\tv22.23.2\t/dev/ttys009\t0\n';
   const { app } = fixture({
     panes,
@@ -322,7 +333,7 @@ test('riconosce un agente node tramite ps sul proprio tty', async () => {
   });
 });
 
-test('non riconosce una sottostringa come agente', async () => {
+test('does not recognize a substring as an agent', async () => {
   const panes = '%4\tlavoro\t2\ttitolo\t/tmp\tnode\t/dev/ttys009\t0\n';
   const { app } = fixture({ panes, ps: async () => 'ttys009  node /opt/not-claude-code-extra/cli.js\n' });
   await withServers(app, async ({ api }) => {
@@ -331,7 +342,7 @@ test('non riconosce una sottostringa come agente', async () => {
   });
 });
 
-test('screen restituisce al massimo le ultime 200 righe', async () => {
+test('screen returns at most the last 200 lines', async () => {
   const screen = Array.from({ length: 250 }, (_, i) => `riga ${i + 1}`).join('\n') + '\n';
   const { app } = fixture({ screen });
   await withServers(app, async ({ api }) => {
@@ -344,7 +355,7 @@ test('screen restituisce al massimo le ultime 200 righe', async () => {
   });
 });
 
-test('detail usa il comando e tronca con il marcatore', async () => {
+test('detail uses the command and truncates with the marker', async () => {
   const notification = born();
   let approval;
   const { app } = fixture({ onApproval: (value) => { approval = value; notification.resolve(value); } });
@@ -352,14 +363,14 @@ test('detail usa il comando e tronca con il marcatore', async () => {
     const hookResult = hookRequest(hook, permissionBody({ tool_input: { command: 'x'.repeat(5000) } }));
     await notification.promise;
     assert.equal(approval.detail.length, 4000);
-    assert.ok(approval.detail.endsWith('… [troncato]'));
+    assert.ok(approval.detail.endsWith('… [truncated]'));
     const created = approval;
     await call(api, `/approvals/${created.id}`, { method: 'POST', body: { decision: 'allow' } });
     await hookResult;
   });
 });
 
-test('metrics unisce sistema e token al secondo dal transcript indicato dagli hook', async () => {
+test('metrics combines system and tokens per second from the transcript indicated by hooks', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'agz-'));
   const file = join(dir, 's.jsonl');
   await writeFile(file, [
@@ -373,13 +384,64 @@ test('metrics unisce sistema e token al secondo dal transcript indicato dagli ho
       assert.deepEqual((await call(api, '/metrics')).data, { system: { cpu: 0.5 }, tokens: [] });
       await hookRequest(hook, { hook_event_name: 'SessionStart', transcript_path: file });
       const { data } = await call(api, '/metrics');
-      assert.deepEqual(data.tokens, [{ pane: '%3', agent: 'claude', tokensPerSecond: 50, at: Date.parse('2026-01-01T00:00:02Z') }]);
+      assert.deepEqual(data.tokens, [{ pane: '%3', agent: 'claude', tokensPerSecond: 50,
+        prefillPerSecond: null, contextUsed: null, contextWindow: null, at: Date.parse('2026-01-01T00:00:02Z') }]);
       assert.equal((await call(api, '/metrics', { token: null })).status, 401);
     });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('senza hook lo stato segue l\'attività della finestra tmux', async () => {
+test('pi Stats validates numbers and replaces pane metrics', async () => {
+  const { app } = fixture({ panes: piPane(), readSystem: async () => ({ system: null }) });
+  await withServers(app, async ({ api, hook }) => {
+    let result = await piHook(hook, {
+      hook_event_name: 'Stats', tokensPerSecond: 12.5, prefillPerSecond: 'invalid',
+      contextUsed: -1, contextWindow: 1000, at: 1234,
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual((await call(api, '/metrics')).data.tokens, [{
+      pane: '%3', agent: 'pi', tokensPerSecond: 12.5, prefillPerSecond: null,
+      contextUsed: null, contextWindow: 1000, at: 1234,
+    }]);
+    result = await piHook(hook, {
+      hook_event_name: 'Stats', tokensPerSecond: 20, prefillPerSecond: 300,
+      contextUsed: 500, contextWindow: 2000, at: 2345,
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual((await call(api, '/metrics')).data.tokens, [{
+      pane: '%3', agent: 'pi', tokensPerSecond: 20, prefillPerSecond: 300,
+      contextUsed: 500, contextWindow: 2000, at: 2345,
+    }]);
+  });
+});
+
+test('pi accepts only Stats and SessionStart hooks', async () => {
+  const { app } = fixture({ panes: piPane(), readSystem: async () => ({ system: null }) });
+  await withServers(app, async ({ api, hook }) => {
+    for (const event of ['UserPromptSubmit', 'PermissionRequest', 'SessionEnd']) {
+      const result = await piHook(hook, { hook_event_name: event });
+      assert.equal(result.status, 400, event);
+    }
+    const stats = await hookRequest(hook, { hook_event_name: 'Stats' });
+    assert.equal((await stats).response.status, 400);
+    assert.deepEqual((await call(api, '/metrics')).data.tokens, []);
+  });
+});
+
+test('pi SessionStart clears stats without changing tmux status', async () => {
+  const { app } = fixture({ panes: piPane(Date.now()), readSystem: async () => ({ system: null }) });
+  await withServers(app, async ({ api, hook }) => {
+    await piHook(hook, { hook_event_name: 'Stats', tokensPerSecond: 10, at: 1234 });
+    assert.equal((await call(api, '/metrics')).data.tokens.length, 1);
+    assert.equal((await call(api, '/state')).data.agents[0].status, 'working');
+    const result = await piHook(hook, { hook_event_name: 'SessionStart' });
+    assert.equal(result.status, 200);
+    assert.deepEqual((await call(api, '/metrics')).data.tokens, []);
+    assert.equal((await call(api, '/state')).data.agents[0].status, 'working');
+  });
+});
+
+test('without hooks state follows tmux window activity', async () => {
   const status = async (secondsAgo) => {
     const at = Math.floor(Date.now() / 1000) - secondsAgo;
     const { api } = createApp({ token: 'x', tmux: async () => `%3\tlavoro\t1\tt\t/tmp\tpi\t/dev/ttys004\t${at}\n` });
@@ -392,7 +454,7 @@ test('senza hook lo stato segue l\'attività della finestra tmux', async () => {
   assert.equal(await status(30), 'idle');
 });
 
-test('watch avvisa dopo 30 secondi, una sola volta e riparte da capo', async () => {
+test('watch notifies after 30 seconds, only once, and starts over', async () => {
   let at = 0, output = paneLine();
   const notices = [];
   const app = createApp({
@@ -403,15 +465,15 @@ test('watch avvisa dopo 30 secondi, una sola volta e riparte da capo', async () 
   at = 10000; output = paneLine(at); await app.watch();
   assert.deepEqual(notices, []);
   at = 30000; output = paneLine(25000); await app.watch();
-  assert.deepEqual(notices, ['Un agente ha finito']);
+  assert.deepEqual(notices, ['An agent has finished']);
   at = 31000; output = paneLine(26000); await app.watch();
   assert.equal(notices.length, 1);
   at = 32000; output = paneLine(at); await app.watch();
   at = 62000; output = paneLine(57000); await app.watch();
-  assert.deepEqual(notices, ['Un agente ha finito', 'Un agente ha finito']);
+  assert.deepEqual(notices, ['An agent has finished', 'An agent has finished']);
 });
 
-test('watch conserva il conteggio durante waiting', async () => {
+test('watch preserves the count during waiting', async () => {
   let at = 0, output = paneLine();
   const notices = [], notification = born();
   let approval;
@@ -430,11 +492,11 @@ test('watch conserva il conteggio durante waiting', async () => {
     assert.equal(allowed.status, 200);
     await pending;
     at = 30000; output = paneLine(25000); await app.watch();
-    assert.deepEqual(notices, ['Un agente ha finito']);
+    assert.deepEqual(notices, ['An agent has finished']);
   });
 });
 
-test('watch dimentica un pane sparito senza avviso', async () => {
+test('watch forgets a disappeared pane without notifying', async () => {
   let at = 0, output = paneLine(), notices = 0;
   const app = createApp({
     token: TOKEN, now: () => at, onDone: () => { notices++; },
@@ -446,7 +508,7 @@ test('watch dimentica un pane sparito senza avviso', async () => {
   assert.equal(notices, 0);
 });
 
-test('watch non propaga errori di onDone', async () => {
+test('watch does not propagate onDone errors', async () => {
   let at = 0, output = paneLine();
   const app = createApp({
     token: TOKEN, now: () => at,
@@ -458,7 +520,7 @@ test('watch non propaga errori di onDone', async () => {
   await assert.doesNotReject(app.watch());
 });
 
-test('GET /folders ordina, deduplica e ignora file rotto o assente', async () => {
+test('GET /folders sorts, deduplicates and ignores broken or missing files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agz-folders-'));
   try {
     const agent = join(root, 'agente'), project = join(root, 'progetto con spazi');
@@ -487,7 +549,7 @@ test('GET /folders ordina, deduplica e ignora file rotto o assente', async () =>
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('POST /agents valida agente e cartella', async () => {
+test('POST /agents validates agent and folder', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agz-agents-'));
   try {
     const file = join(root, 'file'), missing = join(root, 'mancante');
@@ -508,7 +570,7 @@ test('POST /agents valida agente e cartella', async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('POST /agents passa argomenti letterali a tmux e gestisce i nomi duplicati', async () => {
+test('POST /agents passes literal arguments to tmux and handles duplicate names', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agz-agents-'));
   try {
     const cwd = join(root, 'cartella $(whoami)');
@@ -531,7 +593,7 @@ test('POST /agents passa argomenti letterali a tmux e gestisce i nomi duplicati'
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('POST /agents nasconde gli errori interni di tmux', async () => {
+test('POST /agents hides internal tmux errors', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agz-agents-'));
   try {
     const cwd = join(root, 'progetto');
@@ -540,8 +602,22 @@ test('POST /agents nasconde gli errori interni di tmux', async () => {
     await withServers(app, async ({ api }) => {
       const res = await call(api, '/agents', { method: 'POST', body: { agent: 'claude', cwd } });
       assert.equal(res.status, 500);
-      assert.deepEqual(res.data, { error: "Impossibile avviare l'agente" });
+      assert.deepEqual(res.data, { error: 'Unable to start the agent' });
       assert.ok(!res.text.includes('dettagli interni'));
     });
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a Codex hook without a pane is matched by folder, unless ambiguous', async () => {
+  const line = (pane, cwd) => `${pane}\tlavoro\t1\tt\t${cwd}\tcodex\t/dev/ttys004\t0\n`;
+  const { app } = fixture({ panes: line('%1', '/a') + line('%2', '/b') + line('%3', '/b') });
+  await withServers(app, async ({ api, hook }) => {
+    for (const cwd of ['/a', '/b']) {
+      const res = await fetch(`${hook}/hook?agent=codex`, { method: 'POST',
+        body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', cwd }) });
+      assert.equal(res.status, 200);
+    }
+    const state = await (await fetch(`${api}/state`, { headers: { Authorization: `Bearer ${TOKEN}` } })).json();
+    assert.deepEqual(state.agents.map((agent) => agent.status), ['working', 'idle', 'idle']);
+  });
 });

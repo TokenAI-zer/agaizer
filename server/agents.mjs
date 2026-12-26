@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 
 const ALLOWED = new Set(['claude', 'codex', 'opencode', 'pi']);
-export const DONE_TEXT = 'Un agente ha finito';
+export const DONE_TEXT = 'An agent has finished';
 
 export function createAgentManager({
   tmux, scan, now = () => Date.now(), onDone = () => {},
@@ -17,8 +17,8 @@ export function createAgentManager({
   }
 
   async function validate(agent, cwd) {
-    if (!ALLOWED.has(agent)) return 'Agente non valido';
-    if (typeof cwd !== 'string' || !isAbsolute(cwd) || !await directory(cwd)) return 'Cartella non valida';
+    if (!ALLOWED.has(agent)) return 'Invalid agent';
+    if (typeof cwd !== 'string' || !isAbsolute(cwd) || !await directory(cwd)) return 'Invalid folder';
     return null;
   }
 
@@ -50,14 +50,14 @@ export function createAgentManager({
     let session = null;
     for (let number = 1; number <= 20; number++) {
       const candidate = number === 1 ? base : `${base}-${number}`;
-      // '=' chiede il nome esatto: senza, tmux accetta anche i prefissi.
+      // '=' requests the exact name: without it, tmux also accepts prefixes.
       try { await tmux(['has-session', '-t', `=${candidate}`]); }
       catch { session = candidate; break; }
     }
-    if (!session) throw new Error('Nome sessione non disponibile');
+    if (!session) throw new Error('Session name unavailable');
     const output = await tmux(['new-session', '-d', '-P', '-F', '#{pane_id}', '-s', session, '-c', cwd]);
     const value = String(output || '').trim();
-    if (!/^%?\d+$/.test(value)) throw new Error('Pane non valido');
+    if (!/^%?\d+$/.test(value)) throw new Error('Invalid pane');
     const pane = value.startsWith('%') ? value : `%${value}`;
     await tmux(['send-keys', '-t', pane, '-l', '--', agent]);
     await tmux(['send-keys', '-t', pane, 'Enter']);
@@ -68,7 +68,7 @@ export function createAgentManager({
     try {
       const result = onDone(DONE_TEXT);
       if (result && typeof result.catch === 'function') result.catch(() => {});
-    } catch { /* Un avviso non deve interrompere la scansione. */ }
+    } catch { /* A notification must not interrupt the scan. */ }
   }
 
   async function watch() {

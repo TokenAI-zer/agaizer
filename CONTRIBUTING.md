@@ -10,9 +10,9 @@ Issues and pull requests are welcome, in English or Italian. Coding agents are w
 By contributing you agree that your work is released under the [MIT license](LICENSE).
 
 ## Good places to start
-- English localization of the app (the interface is Italian only).
+- Corrections to the French, Spanish and German translations, written by an AI agent (`ios/Agaizer/Localizable.xcstrings`).
 - Approvals for opencode.
-- Tokens/s for Codex and opencode.
+- Statistics for opencode.
 - Quick replies ("continue", "yes", "run the tests").
 - Viewing the diff before approving.
 - An SSH terminal inside the app.

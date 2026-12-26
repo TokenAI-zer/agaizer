@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @AppStorage("theme") private var theme = Theme.system
+    @AppStorage("language") private var language = AppLanguage.english
     @AppStorage("requireFaceID") private var requireFaceID = true
     @Bindable var fleet: Fleet
     @Bindable var appLock: AppLock
@@ -17,7 +18,7 @@ struct SettingsView: View {
                     appLock.setRequireFaceID(true)
                 } else {
                     Task { @MainActor in
-                        guard await appLock.authenticate(reason: "Disattiva Richiedi Face ID") else {
+                        guard await appLock.authenticate(reason: L("Turn off Require Face ID")) else {
                             requireFaceID = true
                             return
                         }
@@ -30,28 +31,32 @@ struct SettingsView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "n.d."
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? L("n/a")
     }
 
     var body: some View {
         Form {
-            Section("Aspetto") {
-                Picker("Tema", selection: $theme) {
-                    ForEach(Theme.allCases, id: \.self) { Text($0.rawValue) }
+            Section(L("Appearance")) {
+                Picker(L("Theme"), selection: $theme) {
+                    ForEach(Theme.allCases, id: \.self) { Text($0.title) }
+                }
+                .id(language) // the menu keeps the old label of the selected value
+                Picker(L("Language"), selection: $language) {
+                    ForEach(AppLanguage.allCases, id: \.self) { Text($0.displayName) }
                 }
             }
 
-            Section("Sicurezza") {
-                Toggle("Richiedi Face ID", isOn: faceIDSetting)
+            Section(L("Security")) {
+                Toggle(L("Require Face ID"), isOn: faceIDSetting)
                     .disabled(appLock.passcodeNotSet || appLock.isAuthenticating)
                 if appLock.passcodeNotSet {
-                    Text("Imposta un codice sull'iPhone per usare Face ID")
+                    Text(L("Set a passcode on the iPhone to use Face ID"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("Mac") {
+            Section(L("Mac")) {
                 ForEach(fleet.macs, id: \.pairing.fp) { mac in
                     NavigationLink {
                         MacSettingsDetailView(fleet: fleet, mac: mac)
@@ -59,33 +64,42 @@ struct SettingsView: View {
                         MacSettingsRow(mac: mac)
                     }
                 }
-                Button("Aggiungi un Mac") {
+                Button(L("Add a Mac")) {
                     showAddPairing = true
                 }
             }
 
-            Section("Informazioni") {
+            Section(content: {
                 HStack {
-                    Text("Versione")
+                    Text(L("Version"))
                     Spacer()
                     Text(appVersion)
                         .foregroundStyle(.secondary)
                 }
-            }
+            }, header: {
+                Text(L("About"))
+            }, footer: {
+                Text(L("Made by \("TokenAI-zer")"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            })
         }
-        .navigationTitle("Impostazioni")
+        .navigationTitle(L("Settings"))
     }
 }
 
 private struct MacSettingsRow: View {
     @Bindable var mac: AppModel
+    @AppStorage("language") private var language = AppLanguage.english
 
     var body: some View {
+        let _ = language // redraws when the language changes
         HStack {
             Circle()
                 .fill(mac.connectionError == nil ? Color.green : Color.red)
                 .frame(width: 10, height: 10)
-                .accessibilityLabel(mac.connectionError == nil ? "Mac raggiungibile" : "Mac non raggiungibile")
+                .accessibilityLabel(mac.connectionError == nil ? L("Mac reachable") : L("Mac unreachable"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(mac.displayName)
                     .font(.headline)
@@ -99,11 +113,13 @@ private struct MacSettingsRow: View {
 
 private struct MacSettingsDetailView: View {
     @Bindable var fleet: Fleet
+    @AppStorage("language") private var language = AppLanguage.english
     @Bindable var mac: AppModel
     @State private var showForgetConfirmation = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        let _ = language // redraws when the language changes
         Form {
             Section {
                 Text(mac.displayName)
@@ -113,7 +129,7 @@ private struct MacSettingsDetailView: View {
             }
 
             if let error = mac.connectionError {
-                Section("Errore") {
+                Section(L("Error")) {
                     Text(error)
                         .foregroundStyle(.red)
                 }
@@ -127,17 +143,17 @@ private struct MacSettingsDetailView: View {
             }
 
             Section {
-                Button("Dimentica questo Mac", role: .destructive) {
+                Button(L("Forget this Mac"), role: .destructive) {
                     showForgetConfirmation = true
                 }
             }
         }
         .navigationTitle(mac.displayName)
-        .alert("Dimenticare \(mac.displayName)?", isPresented: $showForgetConfirmation) {
-            Button("Annulla", role: .cancel) {
+        .alert(L("Forget \(mac.displayName)?"), isPresented: $showForgetConfirmation) {
+            Button(L("Cancel"), role: .cancel) {
                 showForgetConfirmation = false
             }
-            Button("Dimentica", role: .destructive) {
+            Button(L("Forget"), role: .destructive) {
                 fleet.forget(mac)
                 showForgetConfirmation = false
                 let stillPresent = fleet.macs.contains { $0.pairing.fp == mac.pairing.fp }
@@ -146,7 +162,7 @@ private struct MacSettingsDetailView: View {
                 }
             }
         } message: {
-            Text("Verrà rimosso il token dal Portachiavi di questo dispositivo.")
+            Text(L("The token will be removed from this device's Keychain."))
         }
     }
 }

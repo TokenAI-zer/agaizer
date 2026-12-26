@@ -17,7 +17,7 @@ const PANE = '%3\tlavoro\t1\ttitolo\t/Users/x/progetto\tclaude\t/dev/ttys004\t0\
 function paneAt(activity) {
   return `%3\tlavoro\t1\ttitolo\t/Users/x/progetto\tclaude\t/dev/ttys004\t${activity / 1000}\n`;
 }
-const FIXED_NOTICE = 'Un agente aspetta una tua decisione';
+const FIXED_NOTICE = 'An agent is waiting for your decision';
 
 function deferred() {
   let resolve;
@@ -77,7 +77,7 @@ async function waitFor(check) {
   assert.fail('condizione non raggiunta');
 }
 
-test('file creati una sola volta e permessi', async () => {
+test('files created only once and permissions', async () => {
   await withHome(async (home) => {
     const first = await ensureData(home);
     const paths = [first.configPath, first.keyPath, first.certPath];
@@ -97,7 +97,7 @@ test('file creati una sola volta e permessi', async () => {
   });
 });
 
-test('filtro indirizzi privati e IPv4 mappata', async () => {
+test('private address filter and mapped IPv4', async () => {
   for (const address of [
     '127.0.0.1', '10.2.3.4', '172.16.0.1', '172.31.255.255',
     '192.168.1.1', '100.64.0.1', '100.127.255.255',
@@ -108,7 +108,7 @@ test('filtro indirizzi privati e IPv4 mappata', async () => {
   ]) assert.equal(isAllowedAddress(address), false, address);
 });
 
-test('avviso ntfy senza dati dell\'approvazione', async () => {
+test('ntfy notification without approval data', async () => {
   let call;
   await notify('agaizer-test', FIXED_NOTICE, async (url, options) => {
     call = { url, options };
@@ -126,17 +126,17 @@ test('avviso ntfy senza dati dell\'approvazione', async () => {
   await notify('agaizer-test', FIXED_NOTICE, async () => { throw new Error('rete assente'); });
 });
 
-test('avviso di fine lavoro usa il testo fisso richiesto', async () => {
+test('finished-work notification uses the required fixed text', async () => {
   let call;
-  await notify('agaizer-test', 'Un agente ha finito', async (url, options) => {
+  await notify('agaizer-test', 'An agent has finished', async (url, options) => {
     call = { url, options };
     return { ok: true };
   });
-  assert.equal(call.options.body, 'Un agente ha finito');
+  assert.equal(call.options.body, 'An agent has finished');
   assert.ok(!JSON.stringify(call.options).includes('/Users/'));
 });
 
-test('nome del Mac da scutil con ripiego su hostname', async () => {
+test('Mac name from scutil with hostname fallback', async () => {
   const calls = [];
   const name = await resolveComputerName((command, args, options, callback) => {
     calls.push({ command, args });
@@ -156,7 +156,7 @@ test('nome del Mac da scutil con ripiego su hostname', async () => {
   assert.equal(empty, 'hostname-vuoto');
 });
 
-test('pair e impronta coincidono con il certificato servito', async () => {
+test('pair and fingerprint match the served certificate', async () => {
   await withHome(async (home) => {
     const running = await serve({
       home, port: 0, tmux: async () => { throw new Error('tmux spento'); },
@@ -188,7 +188,7 @@ test('pair e impronta coincidono con il certificato servito', async () => {
   });
 });
 
-test('hook.sh con demone spento esce 0 senza output', async () => {
+test('hook.sh with daemon stopped exits 0 without output', async () => {
   await withHome(async (home) => {
     const result = await runProcess(HOME_SCRIPT, ['claude'], {
       env: { AGAIZER_HOME: home, TMUX_PANE: '%3' },
@@ -200,7 +200,7 @@ test('hook.sh con demone spento esce 0 senza output', async () => {
   });
 });
 
-test('hook.sh con demone acceso passa stdin e pane', async () => {
+test('hook.sh with daemon running passes stdin and pane', async () => {
   await withHome(async (home) => {
     const socketPath = join(home, 'hook.sock');
     let receivedBody = '', receivedUrl = '';
@@ -231,7 +231,7 @@ test('hook.sh con demone acceso passa stdin e pane', async () => {
   });
 });
 
-test('serve invia l’avviso di fine lavoro dal watch periodico', async () => {
+test('serve sends the finished-work notification from the periodic watch', async () => {
   await withHome(async (home) => {
     let at = 0, output = paneAt(0), scans = 0;
     const notices = [];
@@ -247,13 +247,13 @@ test('serve invia l’avviso di fine lavoro dal watch periodico', async () => {
     try {
       await waitFor(() => scans >= 1);
       at = 30000; output = paneAt(25000);
-      await waitFor(() => notices.includes('Un agente ha finito'));
-      assert.deepEqual(notices, ['Un agente ha finito']);
+      await waitFor(() => notices.includes('An agent has finished'));
+      assert.deepEqual(notices, ['An agent has finished']);
     } finally { await running.close(); }
   });
 });
 
-test('watch di serve non si sovrappone e si ferma con close', async () => {
+test('serve watch does not overlap and stops with close', async () => {
   await withHome(async (home) => {
     let release, scans = 0;
     const gate = new Promise((resolve) => { release = resolve; });
@@ -282,7 +282,7 @@ test('watch di serve non si sovrappone e si ferma con close', async () => {
   });
 });
 
-test('SIGTERM allo script hook.sh chiude curl e toglie la richiesta', async () => {
+test('SIGTERM to hook.sh script closes curl and removes the request', async () => {
   await withHome(async (home) => {
     const notification = deferred();
     const running = await serve({

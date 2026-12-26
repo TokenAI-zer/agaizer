@@ -1,4 +1,4 @@
-// Installa o rimuove AGAIZER: copia in ~/.agaizer/app, servizio launchd, hook di Claude Code e Codex.
+// Install or remove AGAIZER: copy to ~/.agaizer/app, launchd service, Claude Code and Codex hooks.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const EVENTS = ['PermissionRequest', 'UserPromptSubmit', 'Stop', 'SessionStart', 'SessionEnd'];
 const LABEL = 'local.agaizer.daemon';
-// Copia fuori da Scrivania: launchd può non avere il permesso di leggerla.
+// Copy outside the Desktop: launchd may not have permission to read it.
 const FILES = ['main.mjs', 'core.mjs', 'metrics.mjs', 'agents.mjs', 'hook.sh'];
 
 export function withoutHooks(config, script) {
@@ -41,23 +41,29 @@ function updateJson(path, change) {
 }
 
 function main(command) {
-  if (!['install', 'uninstall'].includes(command)) throw new Error('Uso: install.mjs install|uninstall');
+  if (!['install', 'uninstall'].includes(command)) throw new Error('Usage: install.mjs install|uninstall');
   const home = homedir(), data = join(home, '.agaizer'), app = join(data, 'app'), script = join(app, 'hook.sh');
+  const piAgent = join(home, '.pi', 'agent'), piExtension = join(piAgent, 'extensions', 'agaizer.js');
   const plist = join(home, 'Library/LaunchAgents', `${LABEL}.plist`), domain = `gui/${process.getuid()}`;
   const targets = [['claude', join(home, '.claude/settings.json')], ['codex', join(home, '.codex/hooks.json')]]
     .filter(([, path]) => existsSync(dirname(path)));
-  const stop = () => { try { execFileSync('launchctl', ['bootout', `${domain}/${LABEL}`], { stdio: 'ignore' }); } catch { /* non attivo */ } };
+  const stop = () => { try { execFileSync('launchctl', ['bootout', `${domain}/${LABEL}`], { stdio: 'ignore' }); } catch { /* not active */ } };
 
   if (command === 'uninstall') {
     for (const [, path] of targets) if (existsSync(path)) updateJson(path, (config) => withoutHooks(config, script));
     stop();
     rmSync(plist, { force: true });
     rmSync(data, { recursive: true, force: true });
-    console.log('Rimossi hook, servizio e ~/.agaizer. L\'app sul telefono va tolta a mano.');
+    rmSync(piExtension, { force: true });
+    console.log('Removed hooks, service, and ~/.agaizer. Remove the app on the phone manually.');
     return;
   }
   mkdirSync(app, { recursive: true, mode: 0o700 });
   for (const file of FILES) copyFileSync(join(dirname(fileURLToPath(import.meta.url)), file), join(app, file));
+  if (existsSync(piAgent)) {
+    mkdirSync(dirname(piExtension), { recursive: true });
+    copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'pi-extension.js'), piExtension);
+  }
   writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -74,7 +80,7 @@ function main(command) {
     catch (error) { if (attempt === 9) throw error; execFileSync('sleep', ['0.5']); }
   }
   for (const [agent, path] of targets) updateJson(path, (config) => withHooks(config, script, agent));
-  console.log(`Installato. Abbinamento: '${process.execPath}' '${join(app, 'main.mjs')}' pair <ip-del-mac>`);
+  console.log(`Installed. Pairing: '${process.execPath}' '${join(app, 'main.mjs')}' pair <mac-ip>`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv[2]);

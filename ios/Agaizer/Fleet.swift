@@ -29,7 +29,7 @@ final class Fleet {
         }
 
         guard let pairing = Pairing(url: url) else {
-            pairingError = "Link di abbinamento non valido."
+            pairingError = L("Invalid pairing link.")
             return
         }
         showConfirmation(pairing)
@@ -38,7 +38,7 @@ final class Fleet {
     func beginPairing(_ link: String) {
         let cleanedLink = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let pairing = Pairing.parse(cleanedLink) else {
-            pairingError = "Link di abbinamento non valido."
+            pairingError = L("Invalid pairing link.")
             return
         }
         showConfirmation(pairing)

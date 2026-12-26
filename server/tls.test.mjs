@@ -7,8 +7,8 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { serve } from './main.mjs';
 
-// Node accetta certificati che i client Apple rifiutano: si prova con il curl di sistema.
-test('il curl di macOS completa la connessione TLS', async () => {
+// Node accepts certificates that Apple clients reject: test with the system curl.
+test('macOS curl completes the TLS connection', async () => {
   const home = await mkdtemp(join(tmpdir(), 'agz-'));
   const running = await serve({ home, port: 0, tmux: async () => '' });
   try {

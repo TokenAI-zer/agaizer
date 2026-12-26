@@ -19,6 +19,7 @@ private enum NewAgentKind: String, CaseIterable {
 
 struct NewAgentView: View {
     @Bindable var fleet: Fleet
+    @AppStorage("language") private var language = AppLanguage.english
     @Environment(\.dismiss) private var dismiss
     @AppStorage("lastAgent") private var agent = NewAgentKind.claude
     @State private var selectedMacID = ""
@@ -51,6 +52,7 @@ struct NewAgentView: View {
     }
 
     var body: some View {
+        let _ = language // redraws when the language changes
         NavigationStack {
             Form {
                 if let errorMessage {
@@ -71,8 +73,8 @@ struct NewAgentView: View {
                     }
                 }
 
-                Section("Agente") {
-                    Picker("Agente", selection: $agent) {
+                Section(L("Agent")) {
+                    Picker(L("Agent"), selection: $agent) {
                         ForEach(NewAgentKind.allCases, id: \.self) { kind in
                             Text(kind.title)
                                 .tag(kind)
@@ -80,8 +82,8 @@ struct NewAgentView: View {
                     }
                 }
 
-                Section("Cartella") {
-                    TextField("Percorso della cartella", text: $cwd)
+                Section(L("Folder")) {
+                    TextField(L("Folder path"), text: $cwd)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
 
@@ -99,15 +101,15 @@ struct NewAgentView: View {
                     }
                 }
             }
-            .navigationTitle("Nuovo agente")
+            .navigationTitle(L("New agent"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Annulla") {
+                    Button(L("Cancel")) {
                         dismiss()
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Avvia") {
+                    Button(L("Start")) {
                         startLaunch()
                     }
                     .disabled(cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLaunching)
@@ -178,7 +180,7 @@ struct NewAgentView: View {
 
     private func errorText(_ error: Error) -> String {
         if let clientError = error as? ClientError, clientError.statusCode == 404 {
-            return "Aggiorna Agaizer su questo Mac per avviare agenti dal telefono."
+            return L("Update Agaizer on this Mac to launch agents from the phone.")
         }
         return error.localizedDescription
     }

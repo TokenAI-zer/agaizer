@@ -48,20 +48,28 @@ Called only while the "Mac" tab is open. Ratios from 0 to 1, memory in bytes, te
 ```json
 {"system":{"cpu":0.14,"gpu":0.99,"ramUsed":110115782656,"ramTotal":137438953472,"swapUsed":685768704,
   "cpuTemp":75.8,"gpuTemp":76.2,"fans":[3458,3728],"power":107.8},
- "tokens":[{"pane":"%3","agent":"pi","tokensPerSecond":51.9,"at":1798285627000}]}
+ "tokens":[{"pane":"%3","agent":"pi","tokensPerSecond":51.9,"prefillPerSecond":1281.4,
+  "contextUsed":88814,"contextWindow":524288,"at":1798285627000}]}
 ```
 - `system` is `null` if `macmon` is missing or does not answer. Any inner value can be `null`.
-- `tokensPerSecond`: average of the agent's last finished response, not a live value; `at` is when it ended.
-  Agents without data are not listed in `tokens`.
+- `tokens` holds the statistics of each agent's last finished response, not live values; `at` is when it ended.
+  - `tokensPerSecond`: decode speed. For pi it excludes the wait for the first token; for Claude Code and Codex it can include it.
+  - `prefillPerSecond`: prompt tokens not read from cache / time to first token. Only pi and Codex (first response of the turn);
+    `null` below 256 uncached tokens, where it would only measure latency.
+  - `contextUsed`, `contextWindow`: tokens in the context and its maximum. `contextWindow` is `null` when unknown.
+  - Any value can be `null`. Agents without data (opencode, pi without the extension) are not listed.
 
 ## Local hooks: Unix socket `~/.agaizer/hook.sock` (mode 0600)
 No token: the file permission protects it.
-`POST /hook?agent=claude|codex&pane=%253` with the JSON the agent passes to the hook on stdin.
+`POST /hook?agent=claude|codex|pi&pane=%253` with the JSON the agent passes to the hook on stdin.
 - `PermissionRequest`: the connection stays open until a decision or 600 s. With a decision it answers
   `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
   (for a denial `"behavior":"deny","message":"Negato dal telefono"`). On expiry the body is empty and the user decides
   in the terminal. If the agent closes the connection, the request disappears from `/state`.
+- Without `pane`, a Codex event is assigned to the only Codex agent open in the same `cwd`; if there are none or several it stays `null`.
 - `UserPromptSubmit` sets `working`; `Stop` and `SessionStart` set `idle`; `SessionEnd` clears the status. Empty body.
+- `Stats` (pi only, sent by `pi-extension.js`): `{"hook_event_name":"Stats","tokensPerSecond","prefillPerSecond","contextUsed","contextWindow","at"}`,
+  numbers or `null`. Replaces the pane's previous statistics; `SessionStart` from pi clears them. pi's status still comes from tmux.
 - If the daemon is off, the hook script exits with 0 and no output: the agent behaves as if Agaizer were not installed.
 
 ## Alerts

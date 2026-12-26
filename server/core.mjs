@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { lastRate, piSessionFile, readSystem } from './metrics.mjs';
+import { lastRate, readSystem } from './metrics.mjs';
 import { createAgentManager } from './agents.mjs';
 
 const BODY_LIMIT = 64 * 1024, HOOK_BODY_LIMIT = 4 * 1024 * 1024;
-const DETAIL_LIMIT = 4000, TRUNCATED = '… [troncato]';
+const DETAIL_LIMIT = 4000, TRUNCATED = '… [truncated]';
 const KEYS = new Set(['Enter', 'Escape', 'Up', 'Down', 'Tab', 'C-c']);
-const HOOK_AGENTS = new Set(['claude', 'codex']);
+const HOOK_AGENTS = new Set(['claude', 'codex', 'pi']);
+const STAT_FIELDS = ['tokensPerSecond', 'prefillPerSecond', 'contextUsed', 'contextWindow', 'at'];
 const PANES_FORMAT = '#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_title}\t#{pane_current_path}\t#{pane_current_command}\t#{pane_tty}\t#{window_activity}';
-// shortcut: tmux misura l'attività per finestra, non per pannello; con più agenti nella stessa finestra serve confrontare gli schermi.
+// shortcut: tmux measures activity per window, not per pane; with multiple agents in the same window, compare the screens.
 const ACTIVE_MS = 5000;
 const EXECUTABLES = new Map([
   ['claude', 'claude'], ['claude-code', 'claude'], ['claude_code', 'claude'],
@@ -47,31 +48,34 @@ function authorized(req, token) {
 
 async function readJson(req, limit = BODY_LIMIT) {
   const length = Number(req.headers['content-length']);
-  if (Number.isFinite(length) && length > limit) throw new HttpError(413, 'Corpo oltre il limite');
+  if (Number.isFinite(length) && length > limit) throw new HttpError(413, 'Body exceeds the limit');
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new HttpError(413, 'Corpo oltre il limite');
+    if (size > limit) throw new HttpError(413, 'Body exceeds the limit');
     chunks.push(chunk);
   }
   if (!size) return {};
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new HttpError(400, 'JSON non valido'); }
+  catch { throw new HttpError(400, 'Invalid JSON'); }
 }
 
 function urlFor(req) {
   try { return new URL(req.url, 'http://localhost'); }
-  catch { throw new HttpError(400, 'URL non valido'); }
+  catch { throw new HttpError(400, 'Invalid URL'); }
 }
 function decoded(value) {
   try { return decodeURIComponent(value); }
-  catch { throw new HttpError(400, 'ID non valido'); }
+  catch { throw new HttpError(400, 'Invalid ID'); }
 }
 function paneId(value, hook = false) {
   const id = hook ? value.replace(/^%/, '') : decoded(value);
-  if (!/^\d+$/.test(id)) throw new HttpError(400, 'ID pane non valido');
+  if (!/^\d+$/.test(id)) throw new HttpError(400, 'Invalid pane ID');
   return `%${id}`;
+}
+function statNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function words(value) {
@@ -149,7 +153,7 @@ export function createApp(options = {}) {
   const tmux = options.tmux || ((args) => run('tmux', args));
   const ps = options.ps || ((args) => run('ps', args));
   const pending = new Map(), concluded = new Set(), concludedOrder = [], statuses = new Map();
-  const transcripts = new Map();
+  const transcripts = new Map(), piStats = new Map();
 
   function remember(id) {
     if (concluded.has(id)) return;
@@ -198,22 +202,13 @@ export function createApp(options = {}) {
     return { name, agents, approvals: approvals() };
   }
 
-  async function sessionFile({ pane, agent, cwd, tty }) {
-    if (agent !== 'pi') return transcripts.get(pane) ?? null;
-    // etime e non lstart: la data di lstart dipende dalla lingua del sistema.
-    for (const line of (await ps(['-t', ttyName(tty), '-o', 'etime=,command='])).split('\n')) {
-      const match = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.+)$/.exec(line);
-      if (!match || agentInCommand(match[5]) !== 'pi') continue;
-      const [days, hours, minutes, seconds] = match.slice(1, 5).map((n) => Number(n ?? 0));
-      return piSessionFile(cwd, Date.now() - (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000);
-    }
-    return null;
-  }
   async function metrics() {
     const tokenRate = async (agent) => {
       try {
-        const file = await sessionFile(agent);
-        const rate = file && await lastRate(file, agent.agent);
+        const file = transcripts.get(agent.pane);
+        const rate = agent.agent === 'pi'
+          ? piStats.get(agent.pane)
+          : file ? await lastRate(file, agent.agent) : null;
         return rate ? { pane: agent.pane, agent: agent.agent, ...rate } : null;
       } catch { return null; }
     };
@@ -244,18 +239,38 @@ export function createApp(options = {}) {
     try {
       const result = onApproval({ ...approval });
       if (result && typeof result.catch === 'function') result.catch(() => {});
-    } catch { /* La notifica non blocca la richiesta. */ }
+    } catch { /* The notification does not block the request. */ }
   }
 
   async function handleHook(req, res) {
     const url = urlFor(req);
-    if (req.method !== 'POST' || url.pathname !== '/hook') { sendError(res, 404, 'Non trovata'); return; }
+    if (req.method !== 'POST' || url.pathname !== '/hook') { sendError(res, 404, 'Not found'); return; }
     const agent = url.searchParams.get('agent');
-    if (!HOOK_AGENTS.has(agent)) throw new HttpError(400, 'Agente non valido');
-    const value = url.searchParams.get('pane'), pane = value ? paneId(value, true) : null;
+    if (!HOOK_AGENTS.has(agent)) throw new HttpError(400, 'Invalid agent');
+    const value = url.searchParams.get('pane');
+    let pane = value ? paneId(value, true) : null;
     const body = await readJson(req, HOOK_BODY_LIMIT);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Corpo JSON non valido');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Invalid JSON body');
     const event = body.hook_event_name;
+    if (agent === 'pi' && event !== 'Stats' && event !== 'SessionStart') throw new HttpError(400, 'Invalid pi event');
+    if (event === 'Stats' && agent !== 'pi') throw new HttpError(400, 'Invalid Stats agent');
+    if (agent === 'pi' && !pane) throw new HttpError(400, 'Invalid pane ID');
+    if (agent === 'pi') {
+      if (event === 'SessionStart') piStats.delete(pane);
+      else {
+        const value = {};
+        for (const key of STAT_FIELDS) value[key] = statNumber(body[key]);
+        piStats.set(pane, value);
+      }
+      sendEmpty(res);
+      return;
+    }
+    // Codex runs hooks from a shared background server that does not know the tmux pane.
+    // shortcut: with several Codex agents in the same folder the pane stays unknown; matching them needs the session id.
+    if (agent === 'codex' && !pane) {
+      const matches = (await scan()).filter((item) => item.agent === 'codex' && item.cwd === body.cwd);
+      if (matches.length === 1) pane = matches[0].pane;
+    }
     if (pane && typeof body.transcript_path === 'string') transcripts.set(pane, body.transcript_path);
     if (event === 'PermissionRequest') { permissionRequest(req, res, body, agent, pane); return; }
     if (pane) {
@@ -267,7 +282,7 @@ export function createApp(options = {}) {
   }
 
   async function handleApi(req, res) {
-    if (!authorized(req, token)) { sendError(res, 401, 'Non autorizzato'); return; }
+    if (!authorized(req, token)) { sendError(res, 401, 'Unauthorized'); return; }
     const url = urlFor(req), method = req.method;
     if (method === 'GET' && url.pathname === '/state') { sendJson(res, 200, await state()); return; }
     if (method === 'GET' && url.pathname === '/metrics') { sendJson(res, 200, await metrics()); return; }
@@ -277,13 +292,13 @@ export function createApp(options = {}) {
     if (method === 'POST' && url.pathname === '/agents') {
       const body = await readJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
-        sendError(res, 400, 'Corpo JSON non valido'); return;
+        sendError(res, 400, 'Invalid JSON body'); return;
       }
       const invalid = await agentsApi.validate(body.agent, body.cwd);
       if (invalid) { sendError(res, 400, invalid); return; }
       try {
         sendJson(res, 200, { pane: await agentsApi.start(body.agent, body.cwd) });
-      } catch { sendError(res, 500, "Impossibile avviare l'agente"); }
+      } catch { sendError(res, 500, 'Unable to start the agent'); }
       return;
     }
     if (method === 'GET') {
@@ -293,7 +308,7 @@ export function createApp(options = {}) {
         try {
           const output = await tmux(['capture-pane', '-p', '-t', pane, '-S', '-200']);
           sendJson(res, 200, { text: lastLines(output) });
-        } catch { sendError(res, 404, 'Pane non disponibile'); }
+        } catch { sendError(res, 404, 'Pane unavailable'); }
         return;
       }
     }
@@ -301,17 +316,17 @@ export function createApp(options = {}) {
       const inputMatch = /^\/panes\/([^/]+)\/input$/.exec(url.pathname);
       if (inputMatch) {
         const pane = paneId(inputMatch[1]), body = await readJson(req);
-        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Corpo JSON non valido');
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Invalid JSON body');
         let command;
         if (typeof body.text === 'string' && body.key === undefined) {
-          if (body.enter !== undefined && typeof body.enter !== 'boolean') throw new HttpError(400, 'enter non valido');
+          if (body.enter !== undefined && typeof body.enter !== 'boolean') throw new HttpError(400, 'Invalid enter value');
           command = { text: body.text, enter: body.enter === true };
         } else if (typeof body.key === 'string' && body.text === undefined) {
-          if (!KEYS.has(body.key)) throw new HttpError(400, 'Chiave non ammessa');
+          if (!KEYS.has(body.key)) throw new HttpError(400, 'Key not allowed');
           command = { key: body.key };
-        } else throw new HttpError(400, 'Input non valido');
+        } else throw new HttpError(400, 'Invalid input');
         const current = await state();
-        if (!current.agents.some((agent) => agent.pane === pane)) { sendError(res, 404, 'Pane non presente'); return; }
+        if (!current.agents.some((agent) => agent.pane === pane)) { sendError(res, 404, 'Pane not present'); return; }
         if (command.text !== undefined) {
           await tmux(['send-keys', '-t', pane, '-l', '--', command.text]);
           if (command.enter) await tmux(['send-keys', '-t', pane, 'Enter']);
@@ -321,20 +336,20 @@ export function createApp(options = {}) {
       const approvalMatch = /^\/approvals\/([^/]+)$/.exec(url.pathname);
       if (approvalMatch) {
         const id = decoded(approvalMatch[1]), body = await readJson(req);
-        if (!body || typeof body !== 'object' || !['allow', 'deny'].includes(body.decision)) throw new HttpError(400, 'Decisione non valida');
+        if (!body || typeof body !== 'object' || !['allow', 'deny'].includes(body.decision)) throw new HttpError(400, 'Invalid decision');
         const record = pending.get(id);
         if (!record) {
-          sendError(res, concluded.has(id) ? 409 : 404, concluded.has(id) ? 'Richiesta già decisa o scaduta' : 'Richiesta non trovata');
+          sendError(res, concluded.has(id) ? 409 : 404, concluded.has(id) ? 'Request already decided or expired' : 'Request not found');
           return;
         }
         const hookRes = record.res;
         conclude(record);
         sendJson(hookRes, 200, { hookSpecificOutput: { hookEventName: 'PermissionRequest',
-          decision: body.decision === 'allow' ? { behavior: 'allow' } : { behavior: 'deny', message: 'Negato dal telefono' } } });
+          decision: body.decision === 'allow' ? { behavior: 'allow' } : { behavior: 'deny', message: 'Denied from the phone' } } });
         sendJson(res, 200, { ok: true }); return;
       }
     }
-    sendError(res, 404, 'Non trovata');
+    sendError(res, 404, 'Not found');
   }
 
   function wrap(handler) {
@@ -342,7 +357,7 @@ export function createApp(options = {}) {
       try { await handler(req, res); }
       catch (error) {
         const status = error instanceof HttpError ? error.statusCode : 500;
-        sendError(res, status, error instanceof HttpError ? error.message : 'Errore interno');
+        sendError(res, status, error instanceof HttpError ? error.message : 'Internal error');
       }
     };
   }

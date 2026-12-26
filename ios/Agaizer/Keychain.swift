@@ -65,9 +65,9 @@ enum KeychainError: Error, LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .status(let status):
-            return "Portachiavi: errore \(status)."
+            return L("Keychain: error \(status).")
         case .invalidData:
-            return "Dati di abbinamento nel Portachiavi non validi."
+            return L("Invalid pairing data in Keychain.")
         }
     }
 }

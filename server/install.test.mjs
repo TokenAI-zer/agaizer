@@ -6,7 +6,7 @@ const S = '/x/.agaizer/app/hook.sh';
 const mine = { model: 'm', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'rtk hook' }] }],
   Stop: [{ hooks: [{ type: 'command', command: 'mio' }] }] } };
 
-test('installare e rimuovere lascia intatti gli hook dell\'utente', () => {
+test('installing and removing leaves the user\'s hooks intact', () => {
   for (const agent of ['claude', 'codex']) {
     const once = withHooks(mine, S, agent);
     assert.equal(once.hooks.Stop.length, 2);
