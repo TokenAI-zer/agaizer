@@ -1,39 +1,36 @@
-# AGAIZER
+# Agaizer: guide for coding agents
 
-App iOS e demone Mac, per uso personale, per seguire dal telefono gli agenti che girano in tmux:
-vederne lo stato, leggere lo schermo, scrivere e approvare o negare le richieste di permesso.
+iPhone app and Mac daemon to follow AI agents running in tmux: status, screen, input, permission approvals, launching agents.
+People: start from [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-È un progetto originale, ispirato alle funzioni di Moshi: non si copiano codice, testi, grafica o icone di Moshi,
-e non si decompila la sua app.
+## Read first
+- [docs/API.md](docs/API.md): the contract between daemon and app. Change it in the same commit as the code on both sides.
 
-## Da leggere prima di lavorare
-1. `docs/API.md`: contratto tra demone e app. Si cambia solo passando dal coordinatore.
-2. `docs/TASKS.md`: task, assegnatari, stato, esito delle verifiche.
-3. `docs/FATTIBILITA.md`: scelte, limiti, tempi.
+## Layout
+- `server/`: daemon. Node 22, ES modules, no npm dependencies.
+  - `core.mjs` HTTP routes, tmux scan, approvals. `agents.mjs` launching agents and finished-work alerts. `metrics.mjs` Mac stats and tokens/s.
+  - `main.mjs` certificate, pairing, network filter, ntfy. `hook.sh` bridge for Claude Code and Codex hooks. `install.mjs` installer.
+- `ios/Agaizer/`: SwiftUI app, Swift 6, iOS 26+, no third-party dependencies.
+  - `Fleet` holds all paired Macs, `AppModel` is one Mac, `Client` is HTTPS with certificate pinning, `AppLock` is Face ID.
 
-## Struttura
-- `server/`: demone, Node 22, nessuna dipendenza npm. Worker 1.
-- `ios/Agaizer/`: app SwiftUI, nessuna dipendenza esterna. Worker 2.
-- `docs/diario/`: un diario per ogni collaboratore. Resta in locale (`.gitignore`): può descrivere il Mac di chi lavora.
+## Rules
+- Write the least code that works. No dependencies and no features nobody asked for.
+- The pairing token is equivalent to a shell on the Mac: never put it in logs, code, tests, docs or screenshots.
+- Never build shell command strings: use `execFile` with an argument array. Text for tmux goes through `send-keys -l --`.
+- ntfy is a public service: alerts carry a fixed text, never names, paths or commands.
+- Do not run `install.mjs`, edit `~/.claude` or `~/.codex`, or kill tmux sessions you did not create, unless the user asks.
+- Use an isolated tmux (`tmux -L test`) and `AGAIZER_HOME`/`AGAIZER_PORT` for manual tests.
+- Original work only: no code, text, artwork or icons from other apps.
+- Interface strings are currently Italian. Docs, issues and commit messages: English.
 
-## Regole
-- Si scrive solo nella propria cartella e nel proprio diario. Mai toccare file fuori da questo progetto
-  (`~/.claude`, `~/.codex`, `~/.ssh`, LaunchAgents): l'installazione la fa il coordinatore.
-- Il minimo codice che funziona. Niente funzioni non richieste, niente dipendenze.
-- Il token dà di fatto accesso alla shell del Mac: mai nei log, nel codice, nei documenti.
-- Mai comporre comandi come stringa di shell: `execFile` con array di argomenti.
-- Un task è finito solo se il suo comando di verifica è stato eseguito. Se fallisce, si scrive che fallisce.
-- Non terminare sessioni tmux o processi che non hai creato tu.
-- Testi e documenti in italiano.
+## Traps already hit
+- Keep `.navigationBarTitleDisplayMode(.inline)` in `AgentDetailView`: with a large title the layout loops forever and the app freezes.
+- Two Macs can have the same pane id (`%0`): always pair it with the Mac's fingerprint.
+- The certificate needs `named_curve`, or Apple's TLS rejects it while Node accepts it (`tls.test.mjs`).
+- Face ID makes the app `.inactive`: lock on `.background` only.
+- `tmux has-session -t name` also matches prefixes: use `=name`.
 
-## Diario
-A fine task aggiungere in `docs/diario/<nome>.md`: data, task, file toccati, comando di verifica con esito reale, problemi aperti.
-
-## Comandi
-- Test: `node --test --test-timeout=15000 server/*.test.mjs`
-- Installare o aggiornare sul Mac: `node server/install.mjs install`. Rimuovere tutto: `node server/install.mjs uninstall`.
-  Il servizio usa la copia in `~/.agaizer/app`: dopo una modifica al demone va rilanciato `install`.
-- Link di abbinamento negli appunti (contiene il token): `node ~/.agaizer/app/main.mjs pair <ip-del-mac> | head -1 | pbcopy`
-- Errori del demone: `~/.agaizer/errori.log`.
-- App: aprire `ios/Agaizer.xcodeproj`, scegliere il proprio team e l'iPhone, poi Run. Con account gratuito va ripetuto ogni 7 giorni.
-- I worker pi girano nelle sessioni tmux `worker-1` e `worker-2`, così si vedono anche dall'app: `tmux attach -t worker-1`.
+## Check your work
+- Daemon: `node --test --test-timeout=15000 server/*.test.mjs`
+- App: `xcodebuild -project ios/Agaizer.xcodeproj -scheme Agaizer -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
+- Report the real result. If something fails or was not tested, say so.

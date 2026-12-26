@@ -1,66 +1,71 @@
-# Contratto API v1
+# API contract v1
 
-Il demone ascolta su `0.0.0.0:8787` e non dipende dal tipo di rete: LAN, OpenVPN o Tailscale cambiano solo
-l'`host` nel link di abbinamento. Solo HTTPS con certificato
-autofirmato: l'app accetta solo il certificato con l'impronta SHA-256 (DER, hex minuscolo) ricevuta all'abbinamento.
-Ogni richiesta HTTPS ha `Authorization: Bearer <token>`; altrimenti 401. Corpi e risposte JSON UTF-8.
-Errori: `{"error":"testo"}` con 400, 401, 404, 409 (richiesta già decisa o scaduta), 413 (corpo oltre 64 KiB; 4 MiB per `/hook`).
+The daemon listens on `0.0.0.0:8787` and does not care about the network type: LAN, VPN or Tailscale only change
+the `host` in the pairing link. HTTPS only, with a self-signed certificate: the app accepts just the certificate whose
+SHA-256 fingerprint (DER, lowercase hex) it received when pairing. Connections from public addresses are dropped.
+Every HTTPS request carries `Authorization: Bearer <token>`, otherwise 401. Bodies and responses are UTF-8 JSON.
+Errors: `{"error":"text"}` with 400, 401, 404, 409 (request already decided or expired), 413 (body over 64 KiB; 4 MiB for `/hook`), 500.
+Error texts are in Italian.
 
-Abbinamento: `agaizer://pair?host=<ip>&port=8787&token=<token>&fp=<impronta>`
+Pairing: `agaizer://pair?host=<ip>&port=8787&token=<token>&fp=<fingerprint>`. `agaizer://open` just opens the app.
 
 ## GET /state
 ```json
-{"agents":[{"pane":"%3","session":"lavoro","window":"1","title":"titolo","cwd":"/Users/x/progetto",
+{"name":"Mac Studio",
+ "agents":[{"pane":"%3","session":"work","window":"1","title":"title","cwd":"/Users/x/project",
   "agent":"claude","status":"waiting"}],
  "approvals":[{"id":"uuid","pane":"%3","agent":"claude","tool":"Bash","detail":"rm -rf build",
-  "cwd":"/Users/x/progetto","createdAt":1798285627000}]}
+  "cwd":"/Users/x/project","createdAt":1798285627000}]}
 ```
-- `agent`: `claude` | `codex` | `opencode` | `pi`. I pane senza agente non compaiono.
-- `name` (in cima alla risposta, accanto ad `agents`): nome del Mac, per esempio `"Mac Studio"`. L'app lo considera facoltativo: un demone vecchio non lo manda.
-- `status`: `waiting` (ha un'approvazione pendente) | `working` | `idle` | `unknown` (non più usato dal demone).
-  Senza eventi dagli hook (pi, opencode, sessioni già aperte) lo stato si ricava da tmux: `working` se la finestra ha prodotto output negli ultimi 5 secondi, altrimenti `idle`.
-- `approvals[].pane` è `null` se l'agente non gira in tmux. `createdAt` in millisecondi.
+- `name`: the Mac's name. Optional for the app: older daemons do not send it.
+- `agent`: `claude` | `codex` | `opencode` | `pi`. Panes without an agent are not listed.
+- `status`: `waiting` (has a pending approval) | `working` | `idle`. The app shows any other value as unknown.
+  Without hook events (pi, opencode, sessions opened before installing) it comes from tmux: `working` if the window
+  produced output in the last 5 seconds, otherwise `idle`.
+- `approvals[].pane` is `null` if the agent is not in tmux. `createdAt` is in milliseconds.
 
 ## GET /panes/{pane}/screen
-`{"text":"..."}`: ultime 200 righe, testo semplice. `{pane}` è l'id senza `%`, per esempio `/panes/3/screen`.
+`{"text":"..."}`: last 200 lines, plain text. `{pane}` is the id without `%`, for example `/panes/3/screen`.
 
 ## POST /panes/{pane}/input
-`{"text":"ciao","enter":true}` oppure `{"key":"Escape"}`. Risposta `{"ok":true}`.
-Chiavi ammesse: `Enter`, `Escape`, `Up`, `Down`, `Tab`, `C-c`. Solo pane presenti in `/state`.
+`{"text":"hello","enter":true}` or `{"key":"Escape"}`. Response `{"ok":true}`.
+Allowed keys: `Enter`, `Escape`, `Up`, `Down`, `Tab`, `C-c`. Only panes listed in `/state`.
 
 ## GET /folders
-`{"folders":["/Users/x/progetto"]}`: cartelle proposte per avviare un agente, al massimo 50, senza doppioni, solo se esistono.
-Prima quelle degli agenti aperti, poi i progetti conosciuti da Claude Code.
+`{"folders":["/Users/x/project"]}`: folders suggested for launching an agent. At most 50, no duplicates, existing only.
+Folders of open agents first, then the projects known to Claude Code.
 
 ## POST /agents
-`{"agent":"claude","cwd":"/Users/x/progetto"}`. Apre una nuova sessione tmux nella cartella e vi avvia l'agente. Risposta `{"pane":"%5"}`.
-`agent`: `claude` | `codex` | `opencode` | `pi`, altrimenti 400. `cwd`: percorso assoluto di una cartella esistente, altrimenti 400.
-L'agente compare in `/state` dopo qualche secondo.
+`{"agent":"claude","cwd":"/Users/x/project"}`. Opens a new tmux session in the folder and starts the agent. Response `{"pane":"%5"}`.
+`agent` must be one of the four above and `cwd` the absolute path of an existing folder, otherwise 400.
+The agent appears in `/state` after a few seconds.
 
 ## POST /approvals/{id}
-`{"decision":"allow"}` o `{"decision":"deny"}`. Risposta `{"ok":true}`. Una decisione vale una volta sola.
+`{"decision":"allow"}` or `{"decision":"deny"}`. Response `{"ok":true}`. A decision counts only once.
 
-## Hook locali: socket Unix `~/.agaizer/hook.sock` (permessi 0600)
-Nessun token: protegge il permesso del file.
-`POST /hook?agent=claude|codex&pane=%253` con il JSON che l'agente passa all'hook su stdin.
-- `PermissionRequest`: la connessione resta aperta fino alla decisione o a 600 s. Con decisione risponde
-  `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
-  (per il rifiuto `"behavior":"deny","message":"Negato dal telefono"`). Alla scadenza risponde con corpo vuoto:
-  decide l'utente al terminale. Se l'agente chiude la connessione, la richiesta sparisce da `/state`.
-- `UserPromptSubmit` mette `working`; `Stop` e `SessionStart` mettono `idle`; `SessionEnd` cancella lo stato. Corpo vuoto.
-- Se il demone è spento lo script di hook esce con 0 e senza output: l'agente si comporta come senza AGAIZER.
-
-## GET /metrics (T2)
-Chiamata solo con la scheda "Mac" aperta. Frazioni tra 0 e 1, memoria in byte, temperature in °C, potenza in watt.
+## GET /metrics
+Called only while the "Mac" tab is open. Ratios from 0 to 1, memory in bytes, temperatures in °C, power in watts.
 ```json
 {"system":{"cpu":0.14,"gpu":0.99,"ramUsed":110115782656,"ramTotal":137438953472,"swapUsed":685768704,
   "cpuTemp":75.8,"gpuTemp":76.2,"fans":[3458,3728],"power":107.8},
  "tokens":[{"pane":"%3","agent":"pi","tokensPerSecond":51.9,"at":1798285627000}]}
 ```
-- `system` è `null` se `macmon` manca o non risponde. Ogni valore interno può essere `null`.
-- `tokensPerSecond`: media dell'ultima risposta conclusa dell'agente, non istantanea; `at` è quando è finita.
-  Gli agenti senza dato non compaiono in `tokens`.
+- `system` is `null` if `macmon` is missing or does not answer. Any inner value can be `null`.
+- `tokensPerSecond`: average of the agent's last finished response, not a live value; `at` is when it ended.
+  Agents without data are not listed in `tokens`.
 
-## Avviso di fine lavoro
-Quando un agente passa da `working` a `idle` dopo circa 30 secondi di lavoro (senza hook la fine si riconosce 5 secondi dopo, che contano nel totale), il demone manda su ntfy il testo fisso "Un agente ha finito".
-Nessun nome, percorso o contenuto. Vale per tutti gli agenti, anche senza hook.
+## Local hooks: Unix socket `~/.agaizer/hook.sock` (mode 0600)
+No token: the file permission protects it.
+`POST /hook?agent=claude|codex&pane=%253` with the JSON the agent passes to the hook on stdin.
+- `PermissionRequest`: the connection stays open until a decision or 600 s. With a decision it answers
+  `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
+  (for a denial `"behavior":"deny","message":"Negato dal telefono"`). On expiry the body is empty and the user decides
+  in the terminal. If the agent closes the connection, the request disappears from `/state`.
+- `UserPromptSubmit` sets `working`; `Stop` and `SessionStart` set `idle`; `SessionEnd` clears the status. Empty body.
+- If the daemon is off, the hook script exits with 0 and no output: the agent behaves as if Agaizer were not installed.
+
+## Alerts
+Sent through ntfy with a fixed text: no names, paths or content.
+- A permission request arrives.
+- An agent goes from `working` to `idle` after about 30 seconds of work. Without hooks the end is noticed 5 seconds late,
+  and those seconds count. Works for every agent.
