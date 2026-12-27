@@ -7,6 +7,8 @@ It supports several Macs, Face ID, light and dark themes, five languages (Englis
 A young personal project, built largely with AI coding agents and used by its author. It has not had an independent
 security review. It is not on the App Store: you build it yourself.
 
+![Claude Code, Codex and pi running in tmux on the Mac, and the Agaizer app showing a permission request from Claude Code](docs/screenshot.png)
+
 | Agent | Status and screen | Approvals from the app |
 |---|---|---|
 | Claude Code | yes | yes |
